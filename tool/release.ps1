@@ -11,8 +11,11 @@
     clementine-android.apk   (signed with the key in android\key.properties)
     clementine-windows.zip   (contents of the Release folder)
   Release notes: dist\NOTES.md if present, otherwise GitHub's auto-generated notes.
+
+  -WindowsOnly: attach only the Windows zip. Phones look for the APK asset,
+  so they ignore such a release and only PCs get the update.
 #>
-param([switch]$Publish)
+param([switch]$Publish, [switch]$WindowsOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
@@ -23,7 +26,7 @@ $name = $version.Groups[1].Value
 $tag = "v$name"
 Write-Host "==> Clementine $name ($tag)" -ForegroundColor Cyan
 
-if (-not (Test-Path android\key.properties)) {
+if (-not $WindowsOnly -and -not (Test-Path android\key.properties)) {
   throw 'android\key.properties missing - APKs must be signed with the family release key (see README).'
 }
 if ($Publish) {
@@ -43,9 +46,11 @@ flutter test;    if ($LASTEXITCODE) { throw 'tests failed' }
 New-Item -ItemType Directory -Force dist | Out-Null
 Remove-Item dist\clementine-* -ErrorAction SilentlyContinue
 
-Write-Host '==> Android' -ForegroundColor Cyan
-flutter build apk --release; if ($LASTEXITCODE) { throw 'apk build failed' }
-Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\clementine-android.apk
+if (-not $WindowsOnly) {
+  Write-Host '==> Android' -ForegroundColor Cyan
+  flutter build apk --release; if ($LASTEXITCODE) { throw 'apk build failed' }
+  Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\clementine-android.apk
+}
 
 Write-Host '==> Windows' -ForegroundColor Cyan
 flutter build windows --release; if ($LASTEXITCODE) { throw 'windows build failed' }
@@ -61,7 +66,7 @@ if (-not $Publish) {
 Write-Host "==> Publishing $tag to $repo" -ForegroundColor Cyan
 $notes = if (Test-Path dist\NOTES.md) { @('--notes-file', 'dist\NOTES.md') } else { @('--generate-notes') }
 $ErrorActionPreference = 'Continue'   # gh prints upload progress on stderr
-gh release create $tag dist\clementine-android.apk dist\clementine-windows.zip `
-  --repo $repo --title "Clementine $name" @notes
+$assets = @(Get-ChildItem dist\clementine-* | ForEach-Object { $_.FullName })
+gh release create $tag @assets --repo $repo --title "Clementine $name" @notes
 if ($LASTEXITCODE) { throw 'gh release create failed' }
 Write-Host "Released $tag - family devices will offer the update next time they open (or within a few hours)." -ForegroundColor Green
