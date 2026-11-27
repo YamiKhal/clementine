@@ -2,7 +2,7 @@
   Builds a Clementine release and (with -Publish) puts it on GitHub Releases,
   where every family device picks it up automatically.
 
-    1. bump `version:` in pubspec.yaml   (e.g. 1.2.0+3 — both parts go up)
+    1. bump `version:` in pubspec.yaml   (e.g. 1.2.0+3 - both parts go up)
     2. commit + push your reviewed changes
     3. powershell -ExecutionPolicy Bypass -File tool\release.ps1             # build + check only
        powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Publish    # build + publish
@@ -24,7 +24,7 @@ $tag = "v$name"
 Write-Host "==> Clementine $name ($tag)" -ForegroundColor Cyan
 
 if (-not (Test-Path android\key.properties)) {
-  throw 'android\key.properties missing — APKs must be signed with the family release key (see README).'
+  throw 'android\key.properties missing - APKs must be signed with the family release key (see README).'
 }
 if ($Publish) {
   gh release view $tag --repo $repo *> $null
@@ -59,4 +59,4 @@ $notes = if (Test-Path dist\NOTES.md) { @('--notes-file', 'dist\NOTES.md') } els
 gh release create $tag dist\clementine-android.apk dist\clementine-windows.zip `
   --repo $repo --title "Clementine $name" @notes
 if ($LASTEXITCODE) { throw 'gh release create failed' }
-Write-Host "Released $tag — family devices will offer the update next time they open (or within a few hours)." -ForegroundColor Green
+Write-Host "Released $tag - family devices will offer the update next time they open (or within a few hours)." -ForegroundColor Green
