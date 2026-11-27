@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -108,6 +109,31 @@ abstract final class Notifs {
     }
   }
 
+  /// One-off notification at [when] (cooking timers). Falls back to an
+  /// in-app timer when the OS can't schedule (Windows).
+  static Future<void> at(int id, DateTime when, String title, String body) async {
+    if (!_ready) return;
+    try {
+      await _p.zonedSchedule(
+        id,
+        title,
+        body,
+        tz.TZDateTime.from(when, tz.UTC),
+        _details('meals', body),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: 'today',
+      );
+    } catch (_) {
+      Timer(when.difference(DateTime.now()), () => show(id, title, body, channel: 'meals'));
+    }
+  }
+
+  static Future<void> cancel(int id) async {
+    try {
+      await _p.cancel(id);
+    } catch (_) {}
+  }
+
   /// Everything we want to remind about in the next two weeks.
   static List<Planned> compute(AppStore s) {
     final st = s.settings;
@@ -167,7 +193,7 @@ abstract final class Notifs {
         if (soon.isNotEmpty) parts.add('${tx('Use soon', 'استعملها قريباً')}: ${soon.join(tx(', ', '، '))}');
         if (!lowIncluded && digestTime.isAfter(now)) {
           lowIncluded = true;
-          final low = s.pantry.live.where((p) => p.isLow || p.isOut).map((p) => p.label).toList();
+          final low = s.pantry.live.where((p) => p.needsRestock).map((p) => p.label).toList();
           if (low.isNotEmpty) {
             parts.add('${tx('Running low', 'قرب يخلص')}: ${low.take(5).join(tx(', ', '، '))}${low.length > 5 ? '…' : ''}');
           }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="pantry" android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_pantry" android:shortcutLongLabel="@string/sc_pantry">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.clementine.family.clementine"
+            android:targetClass="com.clementine.family.clementine.MainActivity">
+            <extra android:name="clementine_action" android:value="pantry" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="shop" android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_shop" android:shortcutLongLabel="@string/sc_shop">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.clementine.family.clementine"
+            android:targetClass="com.clementine.family.clementine.MainActivity">
+            <extra android:name="clementine_action" android:value="shopmode" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="scan" android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_scan" android:shortcutLongLabel="@string/sc_scan">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.clementine.family.clementine"
+            android:targetClass="com.clementine.family.clementine.MainActivity">
+            <extra android:name="clementine_action" android:value="scan" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="voice" android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_voice" android:shortcutLongLabel="@string/sc_voice">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.clementine.family.clementine"
+            android:targetClass="com.clementine.family.clementine.MainActivity">
+            <extra android:name="clementine_action" android:value="voice" />
+        </intent>
+    </shortcut>
+</shortcuts>

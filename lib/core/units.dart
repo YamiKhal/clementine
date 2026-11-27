@@ -37,6 +37,7 @@ const Map<String, String> unitAliases = {
   'pinch': 'pinch', 'pinches': 'pinch',
   'bottle': 'bottle', 'bottles': 'bottle',
   'jar': 'jar', 'jars': 'jar',
+  'serving': 'serving', 'servings': 'serving', 'portion': 'serving', 'portions': 'serving',
 };
 
 /// Arabic units, keys already passed through [normAr].
@@ -62,6 +63,7 @@ const Map<String, String> _arUnits = {
   'زجاجه': 'bottle', 'قنينه': 'bottle', 'قزازه': 'bottle', 'قاروره': 'bottle',
   'مرطبان': 'jar', 'برطمان': 'jar', 'قطرميز': 'jar',
   'رطل': 'lb', 'باوند': 'lb', 'اونصه': 'oz',
+  'حصه': 'serving', 'حصص': 'serving', 'صحن': 'serving', 'صحون': 'serving',
 };
 
 /// Arabic dual forms carry their own number: "كيلوين" = 2 kg.
@@ -298,7 +300,9 @@ String pretty(double? q, String unit) {
     v /= 1000;
     u = 'l';
   }
-  return u.isEmpty ? fmtNum(v) : '${fmtNum(v)} ${unitShort(u)}';
+  if (u.isEmpty) return fmtNum(v);
+  if (u == 'serving' && !isAr) return '${fmtNum(v)} ${v == 1 ? 'serving' : 'servings'}';
+  return '${fmtNum(v)} ${unitShort(u)}';
 }
 
 /// Size of one tap on the pantry +/- buttons.

@@ -18,6 +18,9 @@ class Settings {
   /// How many days ahead the shopping list looks.
   int shopDays = 7;
 
+  /// Meals this family plans (others are left out of planning & reminders).
+  List<String> mealSlots = ['breakfast', 'lunch', 'dinner'];
+
   bool remindMeals = true;
   bool askCooked = true;
   bool digest = true;
@@ -51,6 +54,8 @@ class Settings {
     lang = p.getString('lang') ?? '';
     onlineTranslate = p.getBool('onlineTranslate') ?? true;
     shopDays = p.getInt('shopDays') ?? 7;
+    final ms = p.getStringList('mealSlots');
+    if (ms != null && ms.isNotEmpty) mealSlots = ms;
     remindMeals = p.getBool('remindMeals') ?? true;
     askCooked = p.getBool('askCooked') ?? true;
     digest = p.getBool('digest') ?? true;
@@ -78,6 +83,7 @@ class Settings {
       p.setString('lang', lang),
       p.setBool('onlineTranslate', onlineTranslate),
       p.setInt('shopDays', shopDays),
+      p.setStringList('mealSlots', mealSlots),
       p.setBool('remindMeals', remindMeals),
       p.setBool('askCooked', askCooked),
       p.setBool('digest', digest),

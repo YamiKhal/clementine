@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">وجبات اليوم والتسوق</string>
+    <string name="sc_pantry">أضف للمؤونة</string>
+    <string name="sc_shop">يلا نتسوق</string>
+    <string name="sc_scan">امسح باركود</string>
+    <string name="sc_voice">إضافة بالصوت</string>
+</resources>

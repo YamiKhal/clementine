@@ -7,6 +7,8 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'kit.dart';
+import 'item_avatar.dart';
+import 'scan_screen.dart';
 import 'sheets.dart';
 
 /// One box: type to search, press Enter to add ("2 kg flour", "6 eggs").
@@ -85,6 +87,12 @@ class _PantryScreenState extends State<PantryScreen> {
               emoji: '🧺',
               subtitle: tx('${all.length} items', '${all.length} غرض'),
               actions: [
+                if (canScan)
+                  IconButton(
+                    tooltip: tx('Scan a barcode', 'امسح باركود'),
+                    onPressed: () => openScanner(context),
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                  ),
                 IconButton(
                   tooltip: tx('Add with details', 'إضافة مع تفاصيل'),
                   onPressed: () => showPantryEditor(context),
@@ -160,7 +168,7 @@ class _PantryScreenState extends State<PantryScreen> {
           padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
           onTap: () => showPantryEditor(context, p),
           child: Row(children: [
-            Bubble(emojiFor(p.name), size: 42),
+            ItemAvatar(p, size: 42),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -173,6 +181,7 @@ class _PantryScreenState extends State<PantryScreen> {
                     children: [
                       Text(p.isOut ? tx('out', 'خلص') : pretty(p.qty, p.unit),
                           style: TextStyle(color: qtyColor, fontWeight: FontWeight.w800)),
+                      if (p.essential) const Text('⭐', style: TextStyle(fontSize: 12)),
                       if (p.isLow) Pill(tx('low', 'قليل'), bg: const Color(0xFFF6E2CF)),
                       if (exp != null && exp <= 3)
                         Pill(exp < 0 ? tx('⏳ expired', '⏳ منتهي') : '⏳ ${friendlyDay(parseDay(p.expires!))}',

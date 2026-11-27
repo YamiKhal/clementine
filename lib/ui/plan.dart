@@ -7,6 +7,7 @@ import '../theme.dart';
 import 'kit.dart';
 import 'meal_card.dart';
 import 'sheets.dart';
+import 'week_planner.dart';
 
 class PlanScreen extends StatefulWidget {
   const PlanScreen({super.key});
@@ -50,6 +51,10 @@ class _PlanScreenState extends State<PlanScreen> {
                   emoji: '📅',
                   subtitle: '${monthName(_month.month)} ${_month.year}',
                   actions: [
+                    IconButton(
+                        tooltip: tx('Plan my week', 'خطط أسبوعي'),
+                        onPressed: () => showWeekPlanner(context),
+                        icon: const Icon(Icons.auto_awesome_rounded, color: C.caramel)),
                     IconButton(
                         tooltip: tx('Previous month', 'الشهر السابق'),
                         onPressed: () => _shift(-1),

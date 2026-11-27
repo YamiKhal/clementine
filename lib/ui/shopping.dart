@@ -9,6 +9,7 @@ import '../i18n.dart';
 import '../theme.dart';
 import 'kit.dart';
 import 'sheets.dart';
+import 'shopping_mode.dart';
 
 /// Built automatically: planned meals (next 7 days) minus pantry,
 /// plus running-low items, plus manual extras.
@@ -91,6 +92,15 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                 ),
               ),
               const SizedBox(height: 10),
+              if (lines.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: FilledButton.icon(
+                    onPressed: () => openShoppingMode(context),
+                    icon: const Icon(Icons.storefront_rounded),
+                    label: Text(tx('Go shopping', 'يلا نتسوق')),
+                  ),
+                ),
               ChipRow([
                 for (final d in const [3, 7, 14])
                   cuteChip(
@@ -110,7 +120,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                   ),
                 ),
               ..._section(tx('For the plan', 'للخطة'), '🍲', plan),
-              ..._section(tx('Running low', 'قرب يخلص'), '📉', low),
+              ..._section(tx('Restock essentials', 'أساسيات لازم ترجع'), '⭐', low),
               ..._section(tx('Extras', 'إضافات'), '📝', extra),
               if (lines.isNotEmpty)
                 Padding(

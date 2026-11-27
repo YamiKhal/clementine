@@ -112,7 +112,16 @@ class PantryItem extends Entity {
     this.lowAt,
     this.expires,
     this.lastBuy,
-  });
+    bool? essential,
+    this.target,
+    this.icon,
+    this.photo,
+    List<String>? barcodes,
+    this.everyday = false,
+    this.portion,
+    this.leftoverOf,
+  })  : essential = essential ?? (lowAt != null),
+        barcodes = barcodes ?? [];
 
   String name;
 
@@ -134,8 +143,36 @@ class PantryItem extends Entity {
   /// Amount usually bought (learned from the shopping list).
   double? lastBuy;
 
+  /// ⭐ Always keep stocked: shows up on the shopping list when at/below
+  /// [lowAt] (or out). Non-essentials are allowed to run out quietly.
+  bool essential;
+
+  /// Essentials: buy up to this amount.
+  double? target;
+
+  /// Picked preset icon (emoji) — overrides the automatic one.
+  String? icon;
+
+  /// Own photo (repo path, like recipe photos).
+  String? photo;
+
+  /// Product barcodes (EAN/UPC) — scanning again adds to this item.
+  List<String> barcodes;
+
+  /// "On the table" item (yogurt, za'atar, cheese…): one tap on Today
+  /// takes a [portion] out.
+  bool everyday;
+  double? portion;
+
+  /// Recipe id when this item is leftovers of a cooked meal.
+  String? leftoverOf;
+
   bool get isOut => qty <= 0;
   bool get isLow => !isOut && lowAt != null && qty <= lowAt!;
+
+  /// Essential and needs buying.
+  bool get needsRestock => essential && (isOut || isLow);
+  bool get isLeftover => leftoverOf != null;
   int? get expiresIn =>
       expires == null ? null : daysBetween(DateTime.now(), parseDay(expires!));
 
@@ -152,6 +189,14 @@ class PantryItem extends Entity {
         lowAt: _d(j['lowAt']),
         expires: j['expires'] as String?,
         lastBuy: _d(j['lastBuy']),
+        essential: j['essential'] as bool?,
+        target: _d(j['target']),
+        icon: j['icon'] as String?,
+        photo: j['photo'] as String?,
+        barcodes: _strs(j['barcodes']),
+        everyday: j['everyday'] == true,
+        portion: _d(j['portion']),
+        leftoverOf: j['leftoverOf'] as String?,
       );
 
   @override
@@ -165,6 +210,14 @@ class PantryItem extends Entity {
         if (lowAt != null) 'lowAt': lowAt,
         if (expires != null) 'expires': expires,
         if (lastBuy != null) 'lastBuy': lastBuy,
+        'essential': essential,
+        if (target != null) 'target': target,
+        if (icon != null) 'icon': icon,
+        if (photo != null) 'photo': photo,
+        if (barcodes.isNotEmpty) 'barcodes': barcodes,
+        if (everyday) 'everyday': true,
+        if (portion != null) 'portion': portion,
+        if (leftoverOf != null) 'leftoverOf': leftoverOf,
       };
 
   PantryItem copy() => PantryItem.fromJson(toJson());

@@ -15,7 +15,7 @@ abstract final class Translator {
         'q': q,
         'langpair': '$from|$to',
       });
-      final r = await http.get(uri).timeout(const Duration(seconds: 12));
+      final r = await http.get(uri).timeout(const Duration(seconds: 6));
       if (r.statusCode != 200) return null;
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       final out = (j['responseData'] as Map?)?['translatedText']?.toString().trim();

@@ -7,6 +7,7 @@ import 'app.dart';
 import 'globals.dart';
 import 'i18n.dart';
 import 'services/background.dart';
+import 'services/bridge.dart';
 import 'services/desktop.dart';
 import 'services/notifications.dart';
 import 'services/updater.dart';
@@ -19,7 +20,10 @@ Future<void> main(List<String> args) async {
 
   Notifs.onTap = handlePayload;
   await Notifs.init();
-  store.onDataChanged = () => Notifs.reschedule(store);
+  store.onDataChanged = () {
+    Notifs.reschedule(store);
+    Bridge.updateWidget(store);
+  };
   store.onIncoming = (changes) async {
     // On desktop, tell the family news only when the window is hidden.
     if (Platform.isWindows && !await Desktop.instance.isVisible()) {
@@ -38,7 +42,14 @@ Future<void> main(List<String> args) async {
     await Desktop.instance.init(startHidden: args.contains('--minimized'));
   }
 
+  // Android shortcuts / widget buttons / shared recipe links
+  Bridge.onAction = handleAction;
+  Bridge.onShare = handleShare;
+  await Bridge.init();
+
   runApp(const ClementineApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) => Bridge.deliverInitial());
+  unawaited(Bridge.updateWidget(store));
 
   final launch = await Notifs.launchPayload();
   if (launch != null) handlePayload(launch);

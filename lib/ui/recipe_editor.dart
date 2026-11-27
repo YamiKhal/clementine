@@ -21,8 +21,11 @@ class _StepItem {
 /// New / edit recipe. Ingredient and step fields add a line on Enter,
 /// and pasting a whole list splits it into lines automatically.
 class RecipeEditor extends StatefulWidget {
-  const RecipeEditor({super.key, this.recipe});
+  const RecipeEditor({super.key, this.recipe, this.imported = false});
   final Recipe? recipe;
+
+  /// Pre-filled from a link: review, then save as a new recipe.
+  final bool imported;
 
   @override
   State<RecipeEditor> createState() => _RecipeEditorState();
@@ -30,6 +33,7 @@ class RecipeEditor extends StatefulWidget {
 
 class _RecipeEditorState extends State<RecipeEditor> {
   late final Recipe r = widget.recipe?.copy() ?? Recipe(name: '');
+  bool get _isNew => widget.recipe == null || widget.imported;
   late final _names = NameFields.of(r.name, r.nameAr);
 
   /// Other-language drawers of ingredient rows (by ingredient identity).
@@ -174,7 +178,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
           .where((t) => t.isNotEmpty)
           .toList()
       ..steps = _steps.map((s) => s.c.text.trim()).where((s) => s.isNotEmpty).toList();
-    if (widget.recipe == null || oldName != r.name) {
+    if (_isNew || oldName != r.name) {
       r.emoji = emojiFor(r.name, fallback: '🍲');
     }
     store.saveRecipe(r);
@@ -283,10 +287,10 @@ class _RecipeEditorState extends State<RecipeEditor> {
       appBar: AppBar(
         backgroundColor: C.cream,
         surfaceTintColor: Colors.transparent,
-        title: Text(widget.recipe == null ? tx('New recipe', 'وصفة جديدة') : tx('Edit recipe', 'تعديل الوصفة'),
+        title: Text(_isNew ? tx('New recipe', 'وصفة جديدة') : tx('Edit recipe', 'تعديل الوصفة'),
             style: const TextStyle(fontWeight: FontWeight.w900)),
         actions: [
-          if (widget.recipe != null)
+          if (!_isNew)
             IconButton(
               tooltip: tx('Delete', 'احذف'),
               onPressed: _delete,

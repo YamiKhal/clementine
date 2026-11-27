@@ -332,21 +332,22 @@ class RecipeThumb extends StatelessWidget {
 class SyncBadge extends StatelessWidget {
   const SyncBadge({super.key});
 
+  /// A plain "sync now" button (no endless spinner). Background syncs stay
+  /// silent; a manual tap reports the result.
   @override
   Widget build(BuildContext context) {
-    if (store.syncing) {
-      return const Padding(
-        padding: EdgeInsets.all(14),
-        child: SizedBox(
-            width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-      );
-    }
     final err = store.syncError;
+    final offline = err != null && !store.online;
     return IconButton(
-      tooltip: err ?? tx('Synced · tap to refresh', 'متزامن · اضغط للتحديث'),
-      onPressed: store.sync,
+      tooltip: err ?? tx('Sync now', 'زامن هلأ'),
+      onPressed: store.syncing
+          ? null
+          : () async {
+              await store.sync();
+              toast(store.syncError ?? tx('Up to date ✓', 'كل شي محدّث ✓'));
+            },
       icon: Icon(
-        err == null ? Icons.cloud_done_outlined : Icons.cloud_off_rounded,
+        offline ? Icons.cloud_off_rounded : Icons.sync_rounded,
         color: err == null ? C.muted : C.blush,
       ),
     );

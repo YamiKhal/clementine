@@ -7,6 +7,7 @@ import '../i18n.dart';
 import '../theme.dart';
 import 'kit.dart';
 import 'recipe_editor.dart';
+import 'cook_mode.dart';
 import 'sheets.dart';
 
 class RecipeDetail extends StatelessWidget {
@@ -41,6 +42,11 @@ class RecipeDetail extends StatelessWidget {
                     onPressed: () => store.toggleFav(r),
                     icon: Icon(r.fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                         color: r.fav ? C.blush : C.cocoa),
+                  ),
+                  IconButton(
+                    tooltip: tx('We made it', 'طبخناها'),
+                    onPressed: () => showCookSheet(context, r),
+                    icon: const Icon(Icons.check_circle_outline_rounded),
                   ),
                   IconButton(
                     tooltip: tx('Edit', 'تعديل'),
@@ -147,9 +153,9 @@ class RecipeDetail extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: () => showCookSheet(context, r),
-                      icon: const Icon(Icons.restaurant_rounded),
-                      label: Text(tx('Made it', 'طبخناها')),
+                      onPressed: () => openCookMode(context, r),
+                      icon: const Icon(Icons.soup_kitchen_rounded),
+                      label: Text(tx('Cook', 'اطبخ')),
                     ),
                   ),
                 ]),

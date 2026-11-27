@@ -1,0 +1,230 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../core/emoji.dart';
+import '../core/units.dart';
+import '../globals.dart';
+import '../i18n.dart';
+import '../services/food_facts.dart';
+import '../theme.dart';
+import 'bilingual.dart';
+import 'kit.dart';
+
+/// Camera barcodes are Android-only here.
+bool get canScan => Platform.isAndroid;
+
+Future<void> openScanner(BuildContext context) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ScanScreen()));
+
+/// Point at a barcode: known products are added straight away (scan again =
+/// one more), new ones are looked up in Open Food Facts and confirmed once.
+class ScanScreen extends StatefulWidget {
+  const ScanScreen({super.key});
+
+  @override
+  State<ScanScreen> createState() => _ScanScreenState();
+}
+
+class _ScanScreenState extends State<ScanScreen> {
+  final _cam = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA, BarcodeFormat.upcE],
+  );
+  bool _busy = false;
+  String? _last;
+  int _added = 0;
+
+  @override
+  void dispose() {
+    _cam.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onDetect(BarcodeCapture cap) async {
+    final code = cap.barcodes.firstOrNull?.rawValue;
+    if (code == null || _busy || code == _last) return;
+    setState(() {
+      _busy = true;
+      _last = code;
+    });
+    try {
+      final known = store.findByBarcode(code);
+      if (known != null) {
+        final snap = store.snapshot();
+        final it = store.addScanned(code: code, name: known.name, ar: known.ar);
+        _added++;
+        toast('${emojiFor(it.name)} ${it.label} · ${pretty(it.qty, it.unit)}', undo: snap);
+      } else {
+        final product = await FoodFacts.lookup(code);
+        if (!mounted) return;
+        await _confirm(code, product);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      // allow scanning the same product again after a moment
+      Future.delayed(const Duration(seconds: 2), () => _last = null);
+    }
+  }
+
+  Future<void> _confirm(String code, ScannedProduct? p) async {
+    final names = NameFields(
+      main: (isAr ? p?.nameAr : p?.name) ?? (isAr ? p?.name : p?.nameAr) ?? '',
+      other: (isAr ? p?.name : p?.nameAr) ?? '',
+    );
+    final qty = TextEditingController(text: p?.qty == null ? '1' : fmtNum(p!.qty!));
+    var unit = p?.unit ?? '';
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                if (p?.imageUrl != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.network(p!.imageUrl!, width: 56, height: 56, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Bubble('📦', size: 56)),
+                  )
+                else
+                  const Bubble('📦', size: 56),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    p == null ? tx('New product', 'منتج جديد') : tx('Found it!', 'لقيناه!'),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 12),
+              BilingualNameField(fields: names, hint: tx('Name', 'الاسم'), autofocus: p?.name == null && p?.nameAr == null),
+              const SizedBox(height: 10),
+              Row(children: [
+                SizedBox(
+                  width: 100,
+                  child: TextField(
+                    controller: qty,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: deco('1'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final u in commonUnits)
+                      ChoiceChip(
+                        label: Text(unitLabel(u)),
+                        selected: unit == u,
+                        showCheckmark: false,
+                        selectedColor: C.brown,
+                        backgroundColor: Colors.white,
+                        side: BorderSide.none,
+                        labelStyle: TextStyle(
+                            fontWeight: FontWeight.w800, color: unit == u ? Colors.white : C.cocoa),
+                        onSelected: (_) => setLocal(() => unit = u),
+                      ),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tx('Into the pantry', 'عالمؤونة')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok == true) {
+      final n = names.resolve();
+      if (n.name.isNotEmpty) {
+        String? photo;
+        if (p?.imageUrl != null) {
+          final bytes = await FoodFacts.image(p!.imageUrl!);
+          if (bytes != null) photo = await store.addPhotoBytes(bytes);
+        }
+        final snap = store.snapshot();
+        final it = store.addScanned(
+          code: code,
+          name: n.name,
+          ar: n.ar,
+          qty: parseNum(qty.text) ?? 1,
+          unit: unit,
+          photo: photo,
+        );
+        if (n.teach && n.ar != null) store.learnWord(n.name, n.ar!);
+        _added++;
+        toast('${emojiFor(it.name)} ${it.label} · ${pretty(it.qty, it.unit)}', undo: snap);
+      }
+    }
+    names.dispose();
+    qty.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: Text(tx('Scan to add', 'امسح للإضافة'), style: const TextStyle(fontWeight: FontWeight.w900)),
+          actions: [
+            IconButton(
+              tooltip: tx('Torch', 'ضو'),
+              onPressed: _cam.toggleTorch,
+              icon: const Icon(Icons.flashlight_on_rounded),
+            ),
+          ],
+        ),
+        body: Stack(children: [
+          MobileScanner(controller: _cam, onDetect: _onDetect),
+          // cute rounded viewfinder
+          Center(
+            child: Container(
+              width: 260,
+              height: 160,
+              decoration: BoxDecoration(
+                border: Border.all(color: C.honey, width: 4),
+                borderRadius: BorderRadius.circular(28),
+              ),
+            ),
+          ),
+          PositionedDirectional(
+            start: 16,
+            end: 16,
+            bottom: 32,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(color: C.cream, borderRadius: BorderRadius.circular(20)),
+              child: Row(children: [
+                if (_busy)
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  const Text('📷', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _added == 0
+                        ? tx('Point at a barcode', 'وجّه الكاميرا عالباركود')
+                        : tx('$_added added · keep scanning', 'انضاف $_added · كمّل مسح'),
+                    style: bold,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(tx('Done', 'خلصت')),
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      );
+}

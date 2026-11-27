@@ -7,7 +7,11 @@ import 'i18n.dart';
 import 'services/desktop.dart';
 import 'theme.dart';
 import 'ui/recipe_detail.dart';
+import 'ui/import_recipe.dart';
+import 'ui/scan_screen.dart';
+import 'ui/shopping_mode.dart';
 import 'ui/update_sheet.dart';
+import 'ui/voice_sheet.dart';
 
 final store = AppStore();
 
@@ -65,4 +69,37 @@ void handlePayload(String? payload) {
     'shop' => 4,
     _ => 0,
   };
+}
+
+/// App shortcut / widget button pressed.
+void handleAction(String action) {
+  navKey.currentState?.popUntil((r) => r.isFirst);
+  final ctx = navKey.currentContext;
+  if (!store.connected) return;
+  switch (action) {
+    case 'pantry':
+      tabIndex.value = 3;
+    case 'shop':
+      tabIndex.value = 4;
+    case 'shopmode':
+      tabIndex.value = 4;
+      if (ctx != null) openShoppingMode(ctx);
+    case 'scan':
+      tabIndex.value = 3;
+      if (ctx != null && canScan) openScanner(ctx);
+    case 'voice':
+      tabIndex.value = 0;
+      if (ctx != null) showVoiceAdd(ctx);
+    default:
+      tabIndex.value = 0;
+  }
+}
+
+/// Text shared into the app (a recipe link from the browser).
+void handleShare(String text) {
+  final ctx = navKey.currentContext;
+  if (ctx == null || !store.connected) return;
+  navKey.currentState?.popUntil((r) => r.isFirst);
+  tabIndex.value = 2;
+  importRecipe(ctx, text);
 }

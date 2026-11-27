@@ -72,6 +72,7 @@ const _unitAr = {
   'pinch': 'رشة',
   'bottle': 'زجاجة',
   'jar': 'مرطبان',
+  'serving': 'حصة',
 };
 
 /// Unit as shown next to a number.

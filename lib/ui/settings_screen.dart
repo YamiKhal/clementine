@@ -179,6 +179,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ]),
+                  _section(tx('Meals we plan', 'الوجبات اللي منخطط لها'), [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                      child: Wrap(runSpacing: 6, children: [
+                        for (final slot in slots)
+                          cuteChip(
+                            '${slotEmoji[slot]} ${slotLabel(slot)}',
+                            selected: store.settings.mealSlots.contains(slot),
+                            onTap: () {
+                              final next = [...store.settings.mealSlots];
+                              next.contains(slot) ? next.remove(slot) : next.add(slot);
+                              if (next.isEmpty) return;
+                              store.setMealSlots(next);
+                              setState(() {});
+                            },
+                          ),
+                      ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Text(
+                        tx('Only these show up when planning, in "Plan my week" and in reminders. Everyday things like yogurt or cheese: mark them "On the table" in the pantry.',
+                            'بس هدول بيبينوا بالتخطيط، بـ"خطط أسبوعي" وبالتذكيرات. الأشياء اليومية متل اللبن والجبنة: علّمها "عالسفرة" بالمؤونة.'),
+                        style: const TextStyle(color: C.muted, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ]),
                   _section(tx('Reminders', 'التذكيرات'), [
                     _switch(tx('🍳  Meal reminders', '🍳  تذكير الوجبات'), s.remindMeals, (v) => s.remindMeals = v),
                     if (s.remindMeals) ...[
@@ -207,13 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: Text(store.repoLabel, style: bold),
                       subtitle: Text(store.syncError ??
                           (store.lastSync == null ? tx('Not synced yet', 'ما تزامن بعد') : '${tx('Synced', 'تزامن')} ${_ago(store.lastSync!)}')),
-                      trailing: store.syncing
-                          ? const SizedBox(
-                              width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                          : IconButton(
-                              tooltip: tx('Sync now', 'زامن هلأ'),
-                              onPressed: store.sync,
-                              icon: const Icon(Icons.sync_rounded)),
+                      trailing: const SyncBadge(),
                     ),
                     ListTile(
                       leading: const Icon(Icons.group_add_rounded, color: C.brown),

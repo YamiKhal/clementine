@@ -11,6 +11,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'bilingual.dart';
+import 'item_avatar.dart';
 import 'kit.dart';
 
 Widget _sheetTitle(String text) => Padding(
@@ -43,9 +44,7 @@ class _PlanSheet extends StatefulWidget {
 }
 
 class _PlanSheetState extends State<_PlanSheet> {
-  late String _slot = (widget.day != null && daysBetween(DateTime.now(), widget.day!) == 0)
-      ? slotForNow()
-      : 'dinner';
+  late String _slot = store.defaultSlot(widget.day ?? DateTime.now());
   String _q = '';
 
   void _plan(DateTime day, {Recipe? r, String? title}) {
@@ -69,7 +68,7 @@ class _PlanSheetState extends State<_PlanSheet> {
                 ? '${tx('Plan', 'خطط')} ${recipe.label}'
                 : '${friendlyDay(widget.day!)} · ${tx('what\'s cooking?', 'شو الطبخة؟')}'),
             ChipRow([
-              for (final s in slots)
+              for (final s in store.mealSlots)
                 cuteChip('${slotEmoji[s]} ${slotLabel(s)}',
                     selected: _slot == s, onTap: () => setState(() => _slot = s)),
             ]),
@@ -193,6 +192,9 @@ class _CookSheet extends StatefulWidget {
 class _CookSheetState extends State<_CookSheet> {
   late int _servings = widget.entry?.servings ?? widget.recipe.servings;
 
+  /// Servings left over (0 = none).
+  int _left = 0;
+
   @override
   Widget build(BuildContext context) {
     final r = widget.recipe;
@@ -223,12 +225,41 @@ class _CookSheetState extends State<_CookSheet> {
               children: [for (final l in lines) _line(l)],
             ),
           ),
+          // Leftovers: how many servings are left? They go to the fridge for 3 days.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: Material(
+              color: _left > 0 ? C.latte : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
+                child: Row(children: [
+                  const Text('🍱', style: TextStyle(fontSize: 20)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _left == 0
+                          ? tx('Any leftovers?', 'في بواقي؟')
+                          : tx('$_left servings left over', 'بقي $_left حصص'),
+                      style: bold,
+                    ),
+                  ),
+                  CountStepper(
+                    value: _left,
+                    minValue: 0,
+                    onChanged: (v) => setState(() => _left = v),
+                  ),
+                ]),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
             child: FilledButton(
               onPressed: () {
                 final snap = store.snapshot();
                 store.cook(r, lines, entry: widget.entry, servings: _servings);
+                if (_left > 0) store.addLeftovers(r, _left);
                 Navigator.pop(context);
                 toast(tx('Yum! Pantry updated 🧺', 'صحتين! المؤونة تحدثت 🧺'), undo: snap);
               },
@@ -352,12 +383,16 @@ class _PantryEditorState extends State<_PantryEditor> {
   late final _names = NameFields.of(p.name, p.ar);
   late final _qty = TextEditingController(text: fmtNum(p.qty));
   late final _low = TextEditingController(text: p.lowAt == null ? '' : fmtNum(p.lowAt!));
+  late final _target = TextEditingController(text: p.target == null ? '' : fmtNum(p.target!));
+  late final _portion = TextEditingController(text: p.portion == null ? '' : fmtNum(p.portion!));
 
   @override
   void dispose() {
     _names.dispose();
     _qty.dispose();
     _low.dispose();
+    _target.dispose();
+    _portion.dispose();
     super.dispose();
   }
 
@@ -372,7 +407,9 @@ class _PantryEditorState extends State<_PantryEditor> {
       ..name = n.name
       ..ar = n.ar
       ..qty = max(0.0, parseNum(_qty.text) ?? 0.0)
-      ..lowAt = parseNum(_low.text);
+      ..lowAt = p.essential ? parseNum(_low.text) : null
+      ..target = p.essential ? parseNum(_target.text) : null
+      ..portion = p.everyday ? parseNum(_portion.text) : null;
     store.savePantry(p);
     if (n.teach && p.ar != null && !isArabic(p.name)) store.learnWord(p.name, p.ar!);
     Navigator.pop(context);
@@ -381,6 +418,32 @@ class _PantryEditorState extends State<_PantryEditor> {
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 8),
         child: Text(t, style: const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
+      );
+
+  Widget _toggle(String emoji, String title, String sub, bool value, ValueChanged<bool> onChanged) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Material(
+          color: value ? C.latte : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          child: SwitchListTile(
+            value: value,
+            onChanged: onChanged,
+            dense: true,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            secondary: Text(emoji, style: const TextStyle(fontSize: 20)),
+            title: Text(title, style: bold),
+            subtitle: Text(sub, style: const TextStyle(fontSize: 12)),
+          ),
+        ),
+      );
+
+  Widget _drawer(bool open, Widget child) => AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        child: open
+            ? Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: child)
+            : const SizedBox(width: double.infinity),
       );
 
   @override
@@ -395,7 +458,30 @@ class _PantryEditorState extends State<_PantryEditor> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Bubble(emojiFor(_names.main.text), size: 52),
+              GestureDetector(
+                onTap: () async {
+                  final pic = await pickItemPicture(context, p);
+                  if (pic != null) {
+                    setState(() => p
+                      ..icon = pic.icon
+                      ..photo = pic.photo);
+                  }
+                },
+                child: Stack(clipBehavior: Clip.none, children: [
+                  p.icon == null && p.photo == null
+                      ? Bubble(emojiFor(_names.main.text), size: 52)
+                      : ItemAvatar(p, size: 52),
+                  const PositionedDirectional(
+                    end: -2,
+                    bottom: -2,
+                    child: CircleAvatar(
+                      radius: 10,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.edit_rounded, size: 12, color: C.brown),
+                    ),
+                  ),
+                ]),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: BilingualNameField(
@@ -437,11 +523,45 @@ class _PantryEditorState extends State<_PantryEditor> {
                 cuteChip('${categoryEmoji[c]} ${categoryLabel(c)}',
                     selected: p.category == c, onTap: () => setState(() => p.category = c)),
             ]),
-            _label(tx('Warn me when at or below', 'نبهني لما توصل أو تقل عن')),
-            SizedBox(
-              width: 160,
-              child: TextField(controller: _low, keyboardType: numKb, decoration: deco(tx('optional', 'اختياري'))),
+            const SizedBox(height: 14),
+            _toggle(
+              '⭐',
+              tx('Always keep stocked', 'لازم يكون دايماً موجود'),
+              tx('Goes on the shopping list when it runs low', 'بينضاف لقائمة التسوق لما يقرب يخلص'),
+              p.essential,
+              (v) => setState(() => p.essential = v),
             ),
+            _drawer(p.essential, Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _low,
+                  keyboardType: numKb,
+                  decoration: deco(tx('Restock at', 'جيب لما يوصل')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _target,
+                  keyboardType: numKb,
+                  decoration: deco(tx('Buy up to', 'اشتري لحد')),
+                ),
+              ),
+            ])),
+            _toggle(
+              '🍽️',
+              tx('On the table', 'عالسفرة'),
+              tx('Everyday item: one tap on Today uses a portion', 'غرض يومي: كبسة وحدة بصفحة اليوم بتخصم حصة'),
+              p.everyday,
+              (v) => setState(() => p.everyday = v),
+            ),
+            _drawer(p.everyday, TextField(
+              controller: _portion,
+              keyboardType: numKb,
+              decoration: deco(
+                '${tx('Portion per tap', 'كمية كل كبسة')} · ${pretty(store.portionOf(p), p.unit)}',
+              ),
+            )),
             _label(tx('Best before', 'تاريخ الانتهاء')),
             Row(children: [
               ActionChip(

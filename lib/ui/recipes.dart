@@ -5,6 +5,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'kit.dart';
+import 'import_recipe.dart';
 import 'recipe_editor.dart';
 
 class RecipesScreen extends StatefulWidget {
@@ -41,7 +42,13 @@ class _RecipesScreenState extends State<RecipesScreen> {
             final total = store.recipes.live.length;
 
             return Column(children: [
-              Header(tx('Recipes', 'الوصفات'), emoji: '📖', subtitle: tx('$total saved', '$total وصفة')),
+              Header(tx('Recipes', 'الوصفات'), emoji: '📖', subtitle: tx('$total saved', '$total وصفة'), actions: [
+                IconButton(
+                  tooltip: tx('Recipe from a link', 'وصفة من رابط'),
+                  onPressed: () => importRecipe(context),
+                  icon: const Icon(Icons.add_link_rounded),
+                ),
+              ]),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(

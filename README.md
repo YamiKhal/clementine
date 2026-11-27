@@ -8,11 +8,11 @@ so it's free, needs no server, and syncs between everyone's devices.
 
 | Tab | What you do there |
 | --- | --- |
-| **Today** | See today's meals. Tap ✓ when you've cooked one and its ingredients come out of the pantry. Also shows what you can cook with what's at home, what's coming up, and what's running low. |
-| **Plan** | A month calendar. Tap a day, then **+**, then a recipe (2 taps). Long-press or right-click a meal to skip it, move it, or remove it. |
-| **Recipes** | Photos, ingredients, steps, tags. Filter by **Ready to cook**, meaning everything is already in the pantry. |
-| **Pantry** | One box does both search and add. Type `2 kg flour` and press Enter. Use the −/+ buttons to adjust amounts, swipe to delete. Set an optional "low" level and a best-before date. |
-| **Shop** | Built automatically from the next 7 days of meals minus what's in the pantry, plus anything running low, plus extras you add. Tap an item when you've bought it and it goes into the pantry. Hold an item to set the amount. |
+| **Today** | See today's meals. Tap ✓ when you've cooked one and its ingredients come out of the pantry; say how many servings are left over and they go to the fridge for 3 days. **On the table** shows everyday items (yogurt, cheese, za'atar…) and leftovers: one tap uses a portion. Also shows what you can cook, what's coming up and which essentials need restocking. A small 🎤 lets you add things by voice. |
+| **Plan** | A month calendar. Tap a day, then **+**, then a recipe (2 taps). **✨ Plan my week** fills the empty meals with suggestions based on what's at home, what expires soon and your favourites. Swap or drop any of them, then plan them all at once. Long-press or right-click a meal to skip it, move it, or remove it. |
+| **Recipes** | Photos, ingredients, steps, tags. Filter by **Ready to cook**, meaning everything is already in the pantry. **Import from a link**, or on Android share a recipe page to Clementine. **Cook** opens a step-by-step view: the screen stays on, and times in the steps become one-tap timers. |
+| **Pantry** | One box does both search and add. Type `2 kg flour` and press Enter, or **scan a barcode** (Android; product details come from Open Food Facts, and scanning again adds one more). Use the −/+ buttons, swipe to delete. Each item can have a photo or a preset picture, a best-before date, ⭐ **Always keep stocked** (restock level and buy-up-to amount) and **On the table**. |
+| **Shop** | Built automatically from the planned meals minus what's in the pantry, plus ⭐ essentials that need restocking, plus extras you add. Items that aren't essential may simply run out. **Go shopping** opens a big in-store checklist: the screen stays on, ticks survive closing the app, and **Done** puts everything into the pantry. |
 
 **Multiple languages**: tap the 🌐 language button (on the first screen or in Settings) and pick a language from the little menu. Right-to-left languages flip the layout.
 - You can type amounts and names in any supported language, for example `2 kg flour` or `half a kilo rice`.
@@ -25,6 +25,10 @@ so it's free, needs no server, and syncs between everyone's devices.
 - An item changed on both sides is merged field by field. Pantry amounts merge **additively**: if Mom used 200 g offline and Dad bought 1 kg, the result is +800 g.
 - Deletions sync across devices.
 - Recipe photos are downloaded ahead of time so they show offline too.
+
+In **Settings → Meals we plan**, pick which meals you actually plan (e.g. only lunch). Planning, suggestions and reminders follow that choice.
+
+**Android extras**: a home-screen widget (today's meals, shopping count, quick add and voice) and long-press app shortcuts (Add to pantry, Go shopping, Scan, Voice).
 
 Small conveniences:
 - Text like "2 kg flour", "1 1/2 cups milk" or "eggs 6" is understood. Units convert automatically (g↔kg, ml↔l, tsp/tbsp/cup).

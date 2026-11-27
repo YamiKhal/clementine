@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/units.dart';
 import '../globals.dart';
 import '../i18n.dart';
 import '../models.dart';
@@ -7,7 +8,9 @@ import '../theme.dart';
 import 'kit.dart';
 import 'meal_card.dart';
 import 'settings_screen.dart';
+import 'item_avatar.dart';
 import 'sheets.dart';
+import 'voice_sheet.dart';
 
 String _greeting(DateTime now, String name) {
   final h = now.hour;
@@ -38,6 +41,7 @@ class TodayScreen extends StatelessWidget {
             if (l.isNotEmpty) next.add((d, l));
           }
           final alerts = store.alerts();
+          final table = store.tableItems();
           final ready = meals.isEmpty
               ? store.recipes.live.where(store.canMake).take(10).toList()
               : const <Recipe>[];
@@ -50,6 +54,11 @@ class TodayScreen extends StatelessWidget {
                 emoji: '🍊',
                 subtitle: '${weekdayLong(now.weekday)}، ${now.day} ${monthName(now.month)}'.replaceAll('،', isAr ? '،' : ','),
                 actions: [
+                  IconButton(
+                    tooltip: tx('Voice add', 'إضافة بالصوت'),
+                    onPressed: () => showVoiceAdd(context),
+                    icon: const Icon(Icons.mic_none_rounded, color: C.muted),
+                  ),
                   const SyncBadge(),
                   IconButton(
                     tooltip: tx('Settings', 'الإعدادات'),
@@ -89,6 +98,19 @@ class TodayScreen extends StatelessWidget {
                     onPressed: () => showPlanSheet(context, day: today),
                     icon: const Icon(Icons.add_rounded),
                     label: Text(tx('Add another', 'أضف وجبة'), style: bold),
+                  ),
+                ),
+              ],
+              if (table.isNotEmpty) ...[
+                SectionTitle(tx('On the table', 'عالسفرة')),
+                SizedBox(
+                  height: 92,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: table.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) => _TableChip(table[i]),
                   ),
                 ),
               ],
@@ -180,4 +202,47 @@ class TodayScreen extends StatelessWidget {
           );
         },
       );
+}
+
+/// One tap = one portion used (yogurt, za'atar, leftovers…). Long-press = edit.
+class _TableChip extends StatelessWidget {
+  const _TableChip(this.item);
+  final PantryItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = item;
+    final out = p.isOut;
+    return SizedBox(
+      width: 96,
+      child: Soft(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+        radius: 20,
+        color: out ? C.latte : Colors.white,
+        onTap: out
+            ? null
+            : () {
+                final snap = store.snapshot();
+                store.useTable(p);
+                toast(
+                  p.isLeftover
+                      ? tx('Enjoy the leftovers 🍱', 'صحتين 🍱')
+                      : '${p.label}: ${tx('one portion used', 'انخصمت حصة')} · ${pretty(p.qty, p.unit)}',
+                  undo: snap,
+                );
+              },
+        onLongPress: () => showPantryEditor(context, p),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Opacity(opacity: out ? 0.4 : 1, child: ItemAvatar(p, size: 38)),
+          const SizedBox(height: 4),
+          Text(p.isLeftover ? (p.label.replaceFirst(RegExp(r'^(Leftover |بواقي )'), '')) : p.label,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+          Text(out ? tx('out', 'خلص') : pretty(p.qty, p.unit),
+              maxLines: 1,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: out ? C.blush : C.muted)),
+        ]),
+      ),
+    );
+  }
 }

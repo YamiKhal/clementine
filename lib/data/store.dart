@@ -696,16 +696,20 @@ class AppStore extends ChangeNotifier {
           check(i.name, i.ar);
         }
       }
-      var budget = 15;
-      for (final a in arWords) {
-        if (budget-- <= 0) break;
-        final en = await Translator.translate(a, from: 'ar', to: 'en');
-        if (en != null && !isArabic(en)) learnWord(cap(en.toLowerCase()), a);
-      }
-      for (final e in enWords) {
-        if (budget-- <= 0) break;
-        final ar = await Translator.translate(e, from: 'en', to: 'ar');
-        if (ar != null && isArabic(ar)) learnWord(e, ar);
+      // At most 8 words per sync, looked up in parallel, never more than ~8 s
+      // in total: a slow translation service must not hold up syncing.
+      final jobs = <Future<void>>[
+        for (final a in arWords.take(8))
+          Translator.translate(a, from: 'ar', to: 'en').then((en) {
+            if (en != null && !isArabic(en)) learnWord(cap(en.toLowerCase()), a);
+          }),
+        for (final e in enWords.take(8 - min(8, arWords.length)))
+          Translator.translate(e, from: 'en', to: 'ar').then((ar) {
+            if (ar != null && isArabic(ar)) learnWord(e, ar);
+          }),
+      ];
+      if (jobs.isNotEmpty) {
+        await Future.wait(jobs).timeout(const Duration(seconds: 8), onTimeout: () => const []);
       }
       _upgradeNames();
     } finally {
@@ -858,7 +862,7 @@ class AppStore extends ChangeNotifier {
   }
 
   ({List<PantryItem> low, List<PantryItem> expiring}) alerts() => (
-        low: pantry.live.where((p) => p.isLow || p.isOut).toList(),
+        low: pantry.live.where((p) => p.needsRestock).toList(),
         expiring: pantry.live.where((p) => !p.isOut && (p.expiresIn ?? 99) <= 2).toList(),
       );
 
@@ -976,6 +980,193 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------------- barcodes etc
+
+  PantryItem? findByBarcode(String code) {
+    for (final p in pantry.live) {
+      if (p.barcodes.contains(code)) return p;
+    }
+    return null;
+  }
+
+  /// Adds a scanned product (or more of it). [photo] is a repo path.
+  PantryItem addScanned({
+    required String code,
+    required String name,
+    String? ar,
+    double? qty,
+    String unit = '',
+    String? photo,
+  }) {
+    var item = findByBarcode(code) ?? findPantry(name, ar);
+    if (item == null) {
+      item = PantryItem(
+        name: name,
+        ar: ar,
+        qty: qty ?? 1,
+        unit: unit,
+        category: guessCategory(name),
+        photo: photo,
+        barcodes: [code],
+      );
+    } else {
+      final add = qty == null ? (item.lastBuy ?? stepFor(item.unit)) : (convert(qty, unit, item.unit) ?? qty);
+      item.qty = _r(item.qty + add);
+      if (!item.barcodes.contains(code)) item.barcodes.add(code);
+      item.photo ??= photo;
+      if (qty != null) item.lastBuy = convert(qty, unit, item.unit) ?? qty;
+    }
+    _put(pantry, item);
+    return item;
+  }
+
+  /// Saves downloaded/picked bytes as a repo photo (uploaded on next sync).
+  Future<String> addPhotoBytes(List<int> bytes, {String ext = 'jpg'}) async {
+    final path = 'images/${newId()}.$ext';
+    await _imgFile(path).writeAsBytes(bytes, flush: true);
+    _uploads.add(path);
+    unawaited(_queueSave());
+    return path;
+  }
+
+  /// "On the table": everyday items and leftovers, for one-tap use on Today.
+  List<PantryItem> tableItems() => pantry.live
+      .where((p) => (p.everyday || p.isLeftover) && !(p.isLeftover && p.isOut))
+      .toList()
+    ..sort((a, b) {
+      if (a.isLeftover != b.isLeftover) return a.isLeftover ? -1 : 1;
+      return a.label.compareTo(b.label);
+    });
+
+  double portionOf(PantryItem p) => p.portion ?? (p.unit == 'serving' ? 1 : stepFor(p.unit));
+
+  /// Takes one portion of an everyday item / leftover out of the pantry.
+  void useTable(PantryItem p) {
+    p.qty = max(0.0, _r(p.qty - portionOf(p)));
+    if (p.isLeftover && p.qty <= 0) p.deleted = true; // leftovers just disappear
+    _put(pantry, p);
+  }
+
+  /// Leftovers of a cooked recipe go into the fridge for 3 days.
+  PantryItem addLeftovers(Recipe r, int servings) {
+    final existing = pantry.live.where((p) => p.leftoverOf == r.id).firstOrNull;
+    final item = existing ??
+        PantryItem(
+          name: 'Leftover ${r.name}',
+          ar: 'بواقي ${r.nameAr ?? dict.toAr(r.name) ?? r.name}',
+          unit: 'serving',
+          category: 'Fridge',
+          icon: '🍱',
+          leftoverOf: r.id,
+        );
+    item
+      ..qty = _r((existing?.qty ?? 0) + servings)
+      ..expires = dayKey(addDays(DateTime.now(), 3))
+      ..deleted = false;
+    _put(pantry, item);
+    return item;
+  }
+
+  /// Meal slots this family plans, in day order.
+  List<String> get mealSlots {
+    final s = [for (final x in slots) if (settings.mealSlots.contains(x)) x];
+    return s.isEmpty ? const ['dinner'] : s;
+  }
+
+  void setMealSlots(List<String> s) {
+    settings.mealSlots = s;
+    settings.save();
+    notifyListeners();
+    onDataChanged?.call();
+  }
+
+  /// Best default slot for a day: by time for today, else the first planned meal.
+  String defaultSlot(DateTime day) {
+    final enabled = mealSlots;
+    if (daysBetween(DateTime.now(), day) == 0) {
+      final now = slotForNow();
+      if (enabled.contains(now)) return now;
+      final later = enabled.where((s) => slots.indexOf(s) >= slots.indexOf(now));
+      if (later.isNotEmpty) return later.first;
+    }
+    return enabled.contains('dinner') ? 'dinner' : enabled.first;
+  }
+
+  // ------------------------------------------------------- plan my week
+
+  /// Suggestions for empty slots over the next [days] days.
+  List<({DateTime day, String slot, Recipe recipe})> suggestWeek({int days = 7}) {
+    final pool = recipes.live.where((r) => r.ingredients.isNotEmpty || r.steps.isNotEmpty).toList();
+    if (pool.isEmpty) return const [];
+    final today = dayOnly(DateTime.now());
+
+    // last time each recipe was cooked/planned
+    final last = <String, DateTime>{};
+    for (final e in plan.live) {
+      final id = e.recipeId;
+      if (id == null || e.status == 'skipped') continue;
+      final d = parseDay(e.date);
+      if (last[id] == null || d.isAfter(last[id]!)) last[id] = d;
+    }
+    final expiring = {
+      for (final p in pantry.live)
+        if (!p.isOut && (p.expiresIn ?? 99) <= 4) dict.key(p.name),
+    };
+
+    double score(Recipe r, Set<String> usedThisWeek) {
+      var s = 0.0;
+      final lines = cookPreview(r, 1);
+      if (lines.isNotEmpty) s += 4 * lines.where((l) => l.ok).length / lines.length;
+      s += 2.5 * r.ingredients.where((i) => expiring.contains(dict.key(i.name))).length;
+      if (r.fav) s += 1.5;
+      final l = last[r.id];
+      if (l != null) {
+        final ago = daysBetween(l, today);
+        if (ago >= 0 && ago < 10) s -= (10 - ago) * 0.5;
+      } else {
+        s += 0.5; // never cooked: worth a try
+      }
+      if (usedThisWeek.contains(r.id)) s -= 100;
+      return s;
+    }
+
+    final byDay = planByDay();
+    final used = <String>{
+      for (var i = 0; i < days; i++)
+        for (final e in byDay[dayKey(addDays(today, i))] ?? const <PlanEntry>[])
+          if (e.recipeId != null) e.recipeId!,
+    };
+    final out = <({DateTime day, String slot, Recipe recipe})>[];
+    for (var i = 0; i < days; i++) {
+      final day = addDays(today, i);
+      final taken = {for (final e in byDay[dayKey(day)] ?? const <PlanEntry>[]) e.slot};
+      for (final slot in mealSlots) {
+        if (taken.contains(slot)) continue;
+        if (i == 0 && slots.indexOf(slot) < slots.indexOf(slotForNow())) continue; // already past
+        final ranked = [...pool]..sort((a, b) => score(b, used).compareTo(score(a, used)));
+        final pick = ranked.first;
+        if (score(pick, used) < -50) continue; // everything used already
+        used.add(pick.id);
+        out.add((day: day, slot: slot, recipe: pick));
+      }
+    }
+    return out;
+  }
+
+  /// Next-best alternative to [current] for a suggestion row.
+  Recipe? alternative(Recipe current, Set<String> exclude) {
+    final pool = recipes.live.where((r) => r.id != current.id && !exclude.contains(r.id)).toList()
+      ..sort((a, b) {
+        double s(Recipe r) {
+          final lines = cookPreview(r, 1);
+          return (lines.isEmpty ? 0 : lines.where((l) => l.ok).length / lines.length) + (r.fav ? 0.5 : 0);
+        }
+
+        return s(b).compareTo(s(a));
+      });
+    return pool.firstOrNull;
+  }
+
   // ------------------------------------------------------------ shopping
 
   void addShop(String text) {
@@ -1050,14 +1241,35 @@ class AppStore extends ChangeNotifier {
     });
 
     for (final p in pantry.live) {
-      if (!(p.isLow || p.isOut) || planned.contains(dict.key(p.name))) continue;
-      out.add(ShopLine(name: p.name, ar: p.ar, kind: p.isOut ? 'out' : 'low', have: p));
+      if (!p.needsRestock || p.isLeftover || planned.contains(dict.key(p.name))) continue;
+      final t = p.target;
+      out.add(ShopLine(
+        name: p.name,
+        ar: p.ar,
+        qty: (t != null && t > p.qty) ? roundUpNice(t - p.qty, p.unit) : null,
+        unit: (t != null && t > p.qty) ? p.unit : '',
+        kind: p.isOut ? 'out' : 'low',
+        have: p,
+      ));
     }
     for (final m in shopping.live) {
       out.add(ShopLine(name: m.name, ar: m.ar, qty: m.qty, unit: m.unit, kind: 'extra', manual: m));
     }
     return out;
   }
+
+  /// Shopping mode "Done": everything ticked goes into the pantry.
+  int buyAll(List<ShopLine> lines) {
+    var n = 0;
+    for (final l in lines) {
+      buy(l);
+      n++;
+    }
+    return n;
+  }
+
+  /// Stable id of a shopping line (for the in-store checklist).
+  static String lineKey(ShopLine l) => '${l.kind}:${l.manual?.id ?? dict.key(l.name)}';
 
   /// Marks a shopping line as bought: it goes straight into the pantry.
   PantryItem? buy(ShopLine l, {double? amount, String? unit}) {
@@ -1072,7 +1284,7 @@ class AppStore extends ChangeNotifier {
     if (q == null) {
       if (l.qty != null) {
         q = l.qty;
-        u = l.unit;
+        u = l.unit.isEmpty && item != null ? item.unit : l.unit;
       } else if (item != null) {
         q = item.lastBuy ?? (item.lowAt != null ? item.lowAt! * 2 : defaultBuy(item.unit));
         u = item.unit;
