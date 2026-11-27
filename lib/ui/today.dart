@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+
+import '../globals.dart';
+import '../i18n.dart';
+import '../models.dart';
+import '../theme.dart';
+import 'kit.dart';
+import 'meal_card.dart';
+import 'settings_screen.dart';
+import 'sheets.dart';
+
+String _greeting(DateTime now, String name) {
+  final h = now.hour;
+  final g = h < 5
+      ? tx('Sweet dreams', 'أحلام سعيدة')
+      : h < 12
+          ? tx('Good morning', 'صباح الخير')
+          : h < 17
+              ? tx('Good afternoon', 'مسا الخير')
+              : tx('Good evening', 'مسا الخير');
+  return name.isEmpty ? g : '$g${tx(', ', ' يا ')}$name';
+}
+
+class TodayScreen extends StatelessWidget {
+  const TodayScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final now = DateTime.now();
+          final today = dayOnly(now);
+          final meals = store.planFor(today);
+          final next = <(DateTime, List<PlanEntry>)>[];
+          for (var i = 1; i <= 4; i++) {
+            final d = addDays(today, i);
+            final l = store.planFor(d).where((e) => e.status != 'skipped').toList();
+            if (l.isNotEmpty) next.add((d, l));
+          }
+          final alerts = store.alerts();
+          final ready = meals.isEmpty
+              ? store.recipes.live.where(store.canMake).take(10).toList()
+              : const <Recipe>[];
+
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              Header(
+                _greeting(now, store.settings.name),
+                emoji: '🍊',
+                subtitle: '${weekdayLong(now.weekday)}، ${now.day} ${monthName(now.month)}'.replaceAll('،', isAr ? '،' : ','),
+                actions: [
+                  const SyncBadge(),
+                  IconButton(
+                    tooltip: tx('Settings', 'الإعدادات'),
+                    icon: const Icon(Icons.tune_rounded, color: C.muted),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                  ),
+                ],
+              ),
+              if (meals.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: Soft(
+                    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                    child: Column(children: [
+                      const Text('🍽️', style: TextStyle(fontSize: 48)),
+                      const SizedBox(height: 8),
+                      Text(tx('Nothing planned today', 'ما في شي مخطط اليوم'),
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: () => showPlanSheet(context, day: today),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(tx('Plan a meal', 'خطط وجبة')),
+                      ),
+                    ]),
+                  ),
+                )
+              else ...[
+                for (final m in meals)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                    child: MealCard(entry: m, big: true),
+                  ),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => showPlanSheet(context, day: today),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(tx('Add another', 'أضف وجبة'), style: bold),
+                  ),
+                ),
+              ],
+              if (alerts.low.isNotEmpty || alerts.expiring.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                  child: Soft(
+                    onTap: () => tabIndex.value = alerts.expiring.isNotEmpty ? 3 : 4,
+                    child: Row(children: [
+                      const Text('🧺', style: TextStyle(fontSize: 26)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (alerts.low.isNotEmpty)
+                              Text(tx('${alerts.low.length} running low', '${alerts.low.length} قربوا يخلصوا'), style: bold),
+                            if (alerts.expiring.isNotEmpty)
+                              Text(
+                                '${tx('Use soon', 'استعملها قريباً')}: ${alerts.expiring.map((e) => e.label).take(3).join(tx(', ', '، '))}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mutedStyle,
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: C.muted),
+                    ]),
+                  ),
+                ),
+              if (ready.isNotEmpty) ...[
+                SectionTitle(tx('You can make ✨', 'بتقدر تطبخ ✨')),
+                SizedBox(
+                  height: 150,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: ready.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, i) => SizedBox(
+                      width: 128,
+                      child: Soft(
+                        padding: EdgeInsets.zero,
+                        onTap: () => openRecipe(context, ready[i].id),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: RecipeCover(ready[i], cacheWidth: 300, emojiSize: 40)),
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(ready[i].label,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (next.isNotEmpty) ...[
+                SectionTitle(tx('Coming up', 'الأيام الجاية')),
+                for (final (d, l) in next)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: Soft(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      onTap: () => tabIndex.value = 1,
+                      child: Row(children: [
+                        SizedBox(
+                          width: 88,
+                          child: Text(friendlyDay(d),
+                              style: const TextStyle(fontWeight: FontWeight.w900, color: C.brown)),
+                        ),
+                        Expanded(
+                          child: Text(
+                            l.map((e) => '${store.mealIcon(e)} ${store.mealName(e)}').join('   '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: bold,
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+              ],
+            ],
+          );
+        },
+      );
+}

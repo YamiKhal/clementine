@@ -1,0 +1,14 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - windows/**
+  errors:
+    # Flutter 3.47 moved material into package:material_ui; the old import still works.
+    deprecated_member_use: ignore
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    curly_braces_in_flow_control_structures: false
+    prefer_const_constructors: true

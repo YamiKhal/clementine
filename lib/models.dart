@@ -1,0 +1,414 @@
+import 'dart:math';
+
+import 'core/emoji.dart';
+import 'i18n.dart';
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+final _rng = Random();
+String newId() =>
+    DateTime.now().microsecondsSinceEpoch.toRadixString(36) +
+    _rng.nextInt(1 << 30).toRadixString(36);
+
+String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+double? _d(Object? v) => v is num ? v.toDouble() : null;
+int? _i(Object? v) => v is num ? v.toInt() : null;
+List<String> _strs(Object? v) =>
+    v is List ? v.map((e) => e.toString()).toList() : <String>[];
+
+// ---------------------------------------------------------------------------
+// Dates
+// ---------------------------------------------------------------------------
+
+DateTime dayOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
+
+String _two(int v) => v.toString().padLeft(2, '0');
+String dayKey(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
+
+DateTime parseDay(String s) {
+  final p = s.split('-');
+  return DateTime(int.parse(p[0]), int.parse(p[1]), int.parse(p[2]));
+}
+
+/// Whole calendar days from [a] to [b] (DST safe).
+int daysBetween(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day)
+    .difference(DateTime.utc(a.year, a.month, a.day))
+    .inDays;
+
+String friendlyDay(DateTime d, {bool long = false}) {
+  final base = long
+      ? '${weekdayLong(d.weekday)}, ${d.day} ${monthShort(d.month)}'
+      : '${weekdayShort(d.weekday)} ${d.day} ${monthShort(d.month)}';
+  return switch (daysBetween(DateTime.now(), d)) {
+    0 => long ? '${tx('Today', 'اليوم')} · $base' : tx('Today', 'اليوم'),
+    1 => long ? '${tx('Tomorrow', 'بكرة')} · $base' : tx('Tomorrow', 'بكرة'),
+    -1 => long ? '${tx('Yesterday', 'مبارح')} · $base' : tx('Yesterday', 'مبارح'),
+    _ => base,
+  };
+}
+
+String fmtTime(int minutes) => '${_two(minutes ~/ 60)}:${_two(minutes % 60)}';
+
+// ---------------------------------------------------------------------------
+// Meal slots
+// ---------------------------------------------------------------------------
+
+const slots = ['breakfast', 'lunch', 'dinner', 'snack'];
+const slotEmoji = {
+  'breakfast': '🥐',
+  'lunch': '🥗',
+  'dinner': '🍲',
+  'snack': '🍪',
+};
+String slotForNow([DateTime? t]) {
+  final h = (t ?? DateTime.now()).hour;
+  return h < 10 ? 'breakfast' : (h < 15 ? 'lunch' : 'dinner');
+}
+
+// ---------------------------------------------------------------------------
+// Entities (everything synced to GitHub). Merge rule: newest updatedAt wins,
+// deletions are kept as tombstones so they propagate to other devices.
+// ---------------------------------------------------------------------------
+
+abstract class Entity {
+  Entity({String? id, int? updatedAt, this.deleted = false, this.by = ''})
+      : id = id ?? newId(),
+        updatedAt = updatedAt ?? nowMs();
+
+  final String id;
+  int updatedAt;
+  bool deleted;
+
+  /// Name of the family member who last touched it.
+  String by;
+
+  Map<String, dynamic> toJson();
+
+  Map<String, dynamic> get baseJson => {
+        'id': id,
+        'updatedAt': updatedAt,
+        if (deleted) 'deleted': true,
+        if (by.isNotEmpty) 'by': by,
+      };
+}
+
+class PantryItem extends Entity {
+  PantryItem({
+    super.id,
+    super.updatedAt,
+    super.deleted,
+    super.by,
+    required this.name,
+    this.ar,
+    this.qty = 0,
+    this.unit = '',
+    this.category = 'Pantry',
+    this.lowAt,
+    this.expires,
+    this.lastBuy,
+  });
+
+  String name;
+
+  /// Arabic name (optional — the English `name` is canonical when known).
+  String? ar;
+
+  /// Name in the viewer's language.
+  String get label => showName(name, ar);
+  double qty;
+  String unit;
+  String category;
+
+  /// Warn when qty drops to or below this.
+  double? lowAt;
+
+  /// yyyy-MM-dd
+  String? expires;
+
+  /// Amount usually bought (learned from the shopping list).
+  double? lastBuy;
+
+  bool get isOut => qty <= 0;
+  bool get isLow => !isOut && lowAt != null && qty <= lowAt!;
+  int? get expiresIn =>
+      expires == null ? null : daysBetween(DateTime.now(), parseDay(expires!));
+
+  factory PantryItem.fromJson(Map<String, dynamic> j) => PantryItem(
+        id: j['id'] as String,
+        updatedAt: _i(j['updatedAt']) ?? 0,
+        deleted: j['deleted'] == true,
+        by: j['by'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        ar: j['ar'] as String?,
+        qty: _d(j['qty']) ?? 0,
+        unit: j['unit'] as String? ?? '',
+        category: j['category'] as String? ?? 'Pantry',
+        lowAt: _d(j['lowAt']),
+        expires: j['expires'] as String?,
+        lastBuy: _d(j['lastBuy']),
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        ...baseJson,
+        'name': name,
+        if (ar != null) 'ar': ar,
+        'qty': qty,
+        if (unit.isNotEmpty) 'unit': unit,
+        'category': category,
+        if (lowAt != null) 'lowAt': lowAt,
+        if (expires != null) 'expires': expires,
+        if (lastBuy != null) 'lastBuy': lastBuy,
+      };
+
+  PantryItem copy() => PantryItem.fromJson(toJson());
+}
+
+class Ingredient {
+  Ingredient({required this.name, this.ar, this.qty, this.unit = ''});
+
+  String name;
+
+  /// Arabic name (optional — the English `name` is canonical when known).
+  String? ar;
+
+  /// Name in the viewer's language.
+  String get label => showName(name, ar);
+
+  /// null = "to taste" (only checked for presence, never subtracted).
+  double? qty;
+  String unit;
+
+  factory Ingredient.fromJson(Map<String, dynamic> j) => Ingredient(
+        name: j['name'] as String? ?? '',
+        ar: j['ar'] as String?,
+        qty: _d(j['qty']),
+        unit: j['unit'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        if (ar != null) 'ar': ar,
+        if (qty != null) 'qty': qty,
+        if (unit.isNotEmpty) 'unit': unit,
+      };
+}
+
+class Recipe extends Entity {
+  Recipe({
+    super.id,
+    super.updatedAt,
+    super.deleted,
+    super.by,
+    required this.name,
+    this.nameAr,
+    this.emoji = '',
+    List<String>? photos,
+    this.servings = 2,
+    this.minutes,
+    List<Ingredient>? ingredients,
+    List<String>? steps,
+    List<String>? tags,
+    this.notes = '',
+    this.fav = false,
+  })  : photos = photos ?? [],
+        ingredients = ingredients ?? [],
+        steps = steps ?? [],
+        tags = tags ?? [];
+
+  String name;
+
+  /// Arabic name (optional — the English `name` is canonical when known).
+  String? nameAr;
+
+  /// Name in the viewer's language.
+  String get label => showName(name, nameAr);
+  String emoji;
+
+  /// Repo paths, e.g. images/abc.jpg
+  List<String> photos;
+  int servings;
+  int? minutes;
+  List<Ingredient> ingredients;
+  List<String> steps;
+  List<String> tags;
+  String notes;
+  bool fav;
+
+  String get icon => emoji.isNotEmpty ? emoji : emojiFor(name, fallback: '🍲');
+
+  String get searchText => [
+        name,
+        ...tags,
+        ...ingredients.map((i) => i.name),
+      ].join(' ').toLowerCase();
+
+  factory Recipe.fromJson(Map<String, dynamic> j) => Recipe(
+        id: j['id'] as String,
+        updatedAt: _i(j['updatedAt']) ?? 0,
+        deleted: j['deleted'] == true,
+        by: j['by'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        nameAr: j['nameAr'] as String?,
+        emoji: j['emoji'] as String? ?? '',
+        photos: _strs(j['photos']),
+        servings: _i(j['servings']) ?? 2,
+        minutes: _i(j['minutes']),
+        ingredients: (j['ingredients'] is List)
+            ? (j['ingredients'] as List)
+                .whereType<Map>()
+                .map((m) => Ingredient.fromJson(Map<String, dynamic>.from(m)))
+                .toList()
+            : [],
+        steps: _strs(j['steps']),
+        tags: _strs(j['tags']),
+        notes: j['notes'] as String? ?? '',
+        fav: j['fav'] == true,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        ...baseJson,
+        'name': name,
+        if (nameAr != null) 'nameAr': nameAr,
+        if (emoji.isNotEmpty) 'emoji': emoji,
+        'photos': photos,
+        'servings': servings,
+        if (minutes != null) 'minutes': minutes,
+        'ingredients': [for (final i in ingredients) i.toJson()],
+        'steps': steps,
+        if (tags.isNotEmpty) 'tags': tags,
+        if (notes.isNotEmpty) 'notes': notes,
+        if (fav) 'fav': true,
+      };
+
+  Recipe copy() => Recipe.fromJson(toJson());
+}
+
+class PlanEntry extends Entity {
+  PlanEntry({
+    super.id,
+    super.updatedAt,
+    super.deleted,
+    super.by,
+    required this.date,
+    this.slot = 'dinner',
+    this.recipeId,
+    this.title,
+    this.servings,
+    this.status = 'planned',
+    this.cookedBy,
+  });
+
+  /// yyyy-MM-dd
+  String date;
+  String slot;
+  String? recipeId;
+
+  /// Free text meal ("Leftovers", "Eating out") when there is no recipe.
+  String? title;
+  int? servings;
+
+  /// planned | cooked | skipped
+  String status;
+  String? cookedBy;
+
+  double factor(Recipe r) => (servings ?? r.servings) / max(1, r.servings);
+
+  factory PlanEntry.fromJson(Map<String, dynamic> j) => PlanEntry(
+        id: j['id'] as String,
+        updatedAt: _i(j['updatedAt']) ?? 0,
+        deleted: j['deleted'] == true,
+        by: j['by'] as String? ?? '',
+        date: j['date'] as String? ?? dayKey(DateTime.now()),
+        slot: j['slot'] as String? ?? 'dinner',
+        recipeId: j['recipeId'] as String?,
+        title: j['title'] as String?,
+        servings: _i(j['servings']),
+        status: j['status'] as String? ?? 'planned',
+        cookedBy: j['cookedBy'] as String?,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        ...baseJson,
+        'date': date,
+        'slot': slot,
+        if (recipeId != null) 'recipeId': recipeId,
+        if (title != null) 'title': title,
+        if (servings != null) 'servings': servings,
+        'status': status,
+        if (cookedBy != null) 'cookedBy': cookedBy,
+      };
+}
+
+/// Manually added shopping list item.
+class ShopItem extends Entity {
+  ShopItem({
+    super.id,
+    super.updatedAt,
+    super.deleted,
+    super.by,
+    required this.name,
+    this.ar,
+    this.qty,
+    this.unit = '',
+  });
+
+  String name;
+
+  /// Arabic name (optional — the English `name` is canonical when known).
+  String? ar;
+
+  /// Name in the viewer's language.
+  String get label => showName(name, ar);
+  double? qty;
+  String unit;
+
+  factory ShopItem.fromJson(Map<String, dynamic> j) => ShopItem(
+        id: j['id'] as String,
+        updatedAt: _i(j['updatedAt']) ?? 0,
+        deleted: j['deleted'] == true,
+        by: j['by'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        ar: j['ar'] as String?,
+        qty: _d(j['qty']),
+        unit: j['unit'] as String? ?? '',
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        ...baseJson,
+        'name': name,
+        if (ar != null) 'ar': ar,
+        if (qty != null) 'qty': qty,
+        if (unit.isNotEmpty) 'unit': unit,
+      };
+}
+
+/// A translation the family taught the app (or fetched online once).
+/// Synced in data/dictionary.json so every device benefits.
+class Word extends Entity {
+  Word({super.id, super.updatedAt, super.deleted, super.by, required this.en, required this.ar});
+
+  String en;
+  String ar;
+
+  factory Word.fromJson(Map<String, dynamic> j) => Word(
+        id: j['id'] as String,
+        updatedAt: _i(j['updatedAt']) ?? 0,
+        deleted: j['deleted'] == true,
+        by: j['by'] as String? ?? '',
+        en: j['en'] as String? ?? '',
+        ar: j['ar'] as String? ?? '',
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {...baseJson, 'en': en, 'ar': ar};
+}

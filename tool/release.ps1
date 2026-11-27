@@ -1,0 +1,62 @@
+<#
+  Builds a Clementine release and (with -Publish) puts it on GitHub Releases,
+  where every family device picks it up automatically.
+
+    1. bump `version:` in pubspec.yaml   (e.g. 1.2.0+3 — both parts go up)
+    2. commit + push your reviewed changes
+    3. powershell -ExecutionPolicy Bypass -File tool\release.ps1             # build + check only
+       powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Publish    # build + publish
+
+  Outputs to dist\:
+    clementine-android.apk   (signed with the key in android\key.properties)
+    clementine-windows.zip   (contents of the Release folder)
+  Release notes: dist\NOTES.md if present, otherwise GitHub's auto-generated notes.
+#>
+param([switch]$Publish)
+$ErrorActionPreference = 'Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
+
+$repo = 'YamiKhal/clementine'
+$version = ([regex]'(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+?([0-9]*)').Match((Get-Content pubspec.yaml -Raw))
+if (-not $version.Success) { throw 'Could not read version from pubspec.yaml' }
+$name = $version.Groups[1].Value
+$tag = "v$name"
+Write-Host "==> Clementine $name ($tag)" -ForegroundColor Cyan
+
+if (-not (Test-Path android\key.properties)) {
+  throw 'android\key.properties missing — APKs must be signed with the family release key (see README).'
+}
+if ($Publish) {
+  gh release view $tag --repo $repo *> $null
+  if ($LASTEXITCODE -eq 0) { throw "$tag already exists. Bump version in pubspec.yaml first." }
+  if (git status --porcelain) { throw 'Uncommitted changes. Commit and push before publishing.' }
+}
+
+Write-Host '==> analyze + test' -ForegroundColor Cyan
+flutter analyze; if ($LASTEXITCODE) { throw 'analyze failed' }
+flutter test;    if ($LASTEXITCODE) { throw 'tests failed' }
+
+New-Item -ItemType Directory -Force dist | Out-Null
+Remove-Item dist\clementine-* -ErrorAction SilentlyContinue
+
+Write-Host '==> Android' -ForegroundColor Cyan
+flutter build apk --release; if ($LASTEXITCODE) { throw 'apk build failed' }
+Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\clementine-android.apk
+
+Write-Host '==> Windows' -ForegroundColor Cyan
+flutter build windows --release; if ($LASTEXITCODE) { throw 'windows build failed' }
+Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath dist\clementine-windows.zip -Force
+
+Get-ChildItem dist\clementine-* | Format-Table Name, @{n='MB'; e={[math]::Round($_.Length / 1MB, 1)}}
+
+if (-not $Publish) {
+  Write-Host "Built. Review dist\, then run again with -Publish to release $tag." -ForegroundColor Green
+  exit 0
+}
+
+Write-Host "==> Publishing $tag to $repo" -ForegroundColor Cyan
+$notes = if (Test-Path dist\NOTES.md) { @('--notes-file', 'dist\NOTES.md') } else { @('--generate-notes') }
+gh release create $tag dist\clementine-android.apk dist\clementine-windows.zip `
+  --repo $repo --title "Clementine $name" @notes
+if ($LASTEXITCODE) { throw 'gh release create failed' }
+Write-Host "Released $tag — family devices will offer the update next time they open (or within a few hours)." -ForegroundColor Green
