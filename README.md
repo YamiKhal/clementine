@@ -14,11 +14,11 @@ so it's free, needs no server, and syncs between everyone's devices.
 | **Pantry** | One box does both search and add. Type `2 kg flour` and press Enter. Use the −/+ buttons to adjust amounts, swipe to delete. Set an optional "low" level and a best-before date. |
 | **Shop** | Built automatically from the next 7 days of meals minus what's in the pantry, plus anything running low, plus extras you add. Tap an item when you've bought it and it goes into the pantry. Hold an item to set the amount. |
 
-**English / العربية**: tap the 🌐 language button (on the first screen or in Settings) and pick a language from the little menu. The layout flips right-to-left in Arabic.
-- You can type in either language: `2 kg flour`, `٢ كيلو طحين`, `نص كيلو رز`, `كيلوين سكر`.
-- Food names are **stored in English**, so the family's pantry, recipes and shopping list always match. Each person sees them in their own language: one person types `طحين`, everyone with English sees *Flour*, and everyone with Arabic sees *طحين*.
-- Every name field (pantry item, recipe name, each ingredient) has a small 🌐 button. It opens a second field for the name in the other language. Leave it empty and the app fills it in; type it yourself and the app learns the word for the whole family.
-- About 330 common foods and Arab dishes are built in. Names nobody has translated yet, for example ones typed offline, are translated online **before each push to GitHub** (pull → translate → push). Both languages are then saved on the item, and the word goes into the shared family dictionary.
+**Multiple languages**: tap the 🌐 language button (on the first screen or in Settings) and pick a language from the little menu. Right-to-left languages flip the layout.
+- You can type amounts and names in any supported language, for example `2 kg flour` or `half a kilo rice`.
+- Food names are **stored once, in a common form**, so the family's pantry, recipes and shopping list always match. Each person sees them in their own language, whatever language they were typed in.
+- Every name field (pantry item, recipe name, each ingredient) has a small 🌐 button. It opens a field for the same name in another language. Leave it empty and the app fills it in; type it yourself and the app learns the word for the whole family.
+- Hundreds of common foods and dishes are built in. Names nobody has translated yet, for example ones typed offline, are translated online **before each push to GitHub** (pull → translate → push). Each translation is then saved on the item and added to the shared family dictionary.
 
 **Offline first**: the app opens and works fully without internet, including the automatic shopping list in the supermarket. Changes are saved on the device right away. When the connection returns, the app pulls GitHub, merges and pushes, much like `git pull` and `git push`:
 - An item changed on only one side takes that side's version.
@@ -45,19 +45,19 @@ On Windows, closing the window hides it to the tray. Settings has a **Start with
 - **Flutter** (one Dart codebase, native on both platforms)
 - **GitHub Contents API** used as the database: `data/pantry.json`, `recipes.json`, `plan.json`, `shopping.json`, and photos in `images/`
 - **Offline first**: a local JSON cache plus the last-seen GitHub version (the merge base). Changes push about 3 s after an edit, and the app syncs again whenever the connection comes back (`connectivity_plus`). Merging is 3-way, per item and per field.
-- **Bilingual**: `core/dictionary.dart` (EN⇄AR food words, plus words the family has learned, synced in `data/dictionary.json`), `i18n.dart` (UI strings), and `core/units.dart` (parses Arabic digits, units and number words). Fonts are bundled (Nunito + Tajawal), so nothing is downloaded at runtime.
+- **Multilingual**: `core/dictionary.dart` (food words across languages, plus words the family has learned, synced in `data/dictionary.json`), `i18n.dart` (UI strings), and `core/units.dart` (parses digits, units and number words in each language). Fonts are bundled, so nothing is downloaded at runtime.
 - `flutter_local_notifications` (scheduled by the OS), `workmanager` (Android background), `window_manager` + `tray_manager` + `launch_at_startup` (Windows)
 
 ```
 lib/
   main.dart, app.dart, globals.dart, theme.dart, models.dart
-  i18n.dart  EN/AR strings, dates, units
-  core/      units.dart (parsing, conversion), dictionary.dart (EN⇄AR), emoji.dart
+  i18n.dart  UI strings, dates, units per language
+  core/      units.dart (parsing, conversion), dictionary.dart (food translations), emoji.dart
   data/      github.dart (API), store.dart (state + 3-way merge sync), translator.dart, settings.dart
   services/  notifications.dart, background.dart (Android), desktop.dart (Windows tray)
   ui/        today, plan, recipes, recipe_detail, recipe_editor, pantry, shopping, settings, setup, sheets, kit
 tool/        setup.ps1, make_icons.mjs
-test/        parser, merge and full-screen render tests (EN + AR)
+test/        parser, merge and full-screen render tests (every language)
 ```
 
 ## Setup (one time)
