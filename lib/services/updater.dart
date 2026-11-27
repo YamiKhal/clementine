@@ -202,26 +202,22 @@ class Updater extends ChangeNotifier {
     }
   }
 
-  /// Windows: a tiny PowerShell helper waits for us to exit, unzips the new
-  /// version over the install folder and starts it again.
+  /// Windows: a small PowerShell helper waits for us to exit, unzips the new
+  /// version into the install folder (retrying while files are still locked)
+  /// and always starts Clementine again — the new version, or the old one if
+  /// anything went wrong. Log: %TEMP%\clementine_update.log
   Future<void> _replaceWindowsInstall(File zip) async {
     final installDir = File(Platform.resolvedExecutable).parent.path;
     final script = File('${zip.parent.path}\\clementine_update.ps1');
-    await script.writeAsString(r'''
-param([string]$Zip, [string]$Dest, [int]$AppPid)
-try { Wait-Process -Id $AppPid -Timeout 30 -ErrorAction SilentlyContinue } catch {}
-Start-Sleep -Milliseconds 500
-$stage = Join-Path $env:TEMP 'clementine_update_stage'
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-Expand-Archive -Path $Zip -DestinationPath $stage -Force
-Copy-Item -Path (Join-Path $stage '*') -Destination $Dest -Recurse -Force
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath (Join-Path $Dest 'clementine.exe')
-''');
+    await script.writeAsString(_windowsUpdateScript);
+    // NOTE: started in normal mode on purpose. ProcessStartMode.detached
+    // children never run on Windows (that was the 1.2.0 bug); a normal child
+    // keeps running after we exit.
     await Process.start(
       'powershell.exe',
       [
         '-NoProfile',
+        '-NonInteractive',
         '-ExecutionPolicy', 'Bypass',
         '-WindowStyle', 'Hidden',
         '-File', script.path,
@@ -229,9 +225,45 @@ Start-Process -FilePath (Join-Path $Dest 'clementine.exe')
         '-Dest', installDir,
         '-AppPid', '$pid',
       ],
-      mode: ProcessStartMode.detached,
     );
+    await Future.delayed(const Duration(milliseconds: 600)); // let it get going
     await Desktop.instance.quit();
     exit(0);
   }
+
+  static const _windowsUpdateScript = r'''
+param([string]$Zip, [string]$Dest, [int]$AppPid)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$log = Join-Path $env:TEMP 'clementine_update.log'
+function Log($m) { "$(Get-Date -Format s)  $m" | Out-File -FilePath $log -Append -Encoding utf8 }
+$exe = Join-Path $Dest 'clementine.exe'
+try {
+  Log "update start: zip=$Zip dest=$Dest pid=$AppPid"
+  for ($i = 0; $i -lt 60 -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue); $i++) {
+    Start-Sleep -Milliseconds 500
+  }
+  Get-Process clementine -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+  $stage = Join-Path $env:TEMP 'clementine_update_stage'
+  if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+  # .NET unzip: Expand-Archive misbehaves on Windows PowerShell 5.1
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $stage)
+  Log 'unzipped'
+  & robocopy.exe $stage $Dest /E /R:20 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  $rc = $LASTEXITCODE
+  Log "robocopy exit $rc"
+  if ($rc -ge 8) { throw "copy failed ($rc)" }
+  Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
+  Log 'update done'
+} catch {
+  Log "update FAILED: $_"
+} finally {
+  Start-Process -FilePath $exe -WorkingDirectory $Dest
+  Log 'restarted'
+}
+''';
 }
