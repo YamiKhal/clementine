@@ -27,8 +27,12 @@ if (-not (Test-Path android\key.properties)) {
   throw 'android\key.properties missing - APKs must be signed with the family release key (see README).'
 }
 if ($Publish) {
-  gh release view $tag --repo $repo *> $null
-  if ($LASTEXITCODE -eq 0) { throw "$tag already exists. Bump version in pubspec.yaml first." }
+  # "release not found" on stderr is the expected answer; don't let Stop treat it as fatal
+  $ErrorActionPreference = 'Continue'
+  gh release view $tag --repo $repo 2>&1 | Out-Null
+  $exists = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = 'Stop'
+  if ($exists) { throw "$tag already exists. Bump version in pubspec.yaml first." }
   if (git status --porcelain) { throw 'Uncommitted changes. Commit and push before publishing.' }
 }
 
@@ -56,6 +60,7 @@ if (-not $Publish) {
 
 Write-Host "==> Publishing $tag to $repo" -ForegroundColor Cyan
 $notes = if (Test-Path dist\NOTES.md) { @('--notes-file', 'dist\NOTES.md') } else { @('--generate-notes') }
+$ErrorActionPreference = 'Continue'   # gh prints upload progress on stderr
 gh release create $tag dist\clementine-android.apk dist\clementine-windows.zip `
   --repo $repo --title "Clementine $name" @notes
 if ($LASTEXITCODE) { throw 'gh release create failed' }
