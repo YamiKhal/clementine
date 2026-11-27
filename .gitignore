@@ -28,3 +28,6 @@ dist/
 android/key.properties
 *.jks
 *.keystore
+
+# Android signing key backup (never commit)
+keys/
