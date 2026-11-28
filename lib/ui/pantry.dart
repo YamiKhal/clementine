@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/emoji.dart';
 import '../core/units.dart';
@@ -28,6 +29,23 @@ class _PantryScreenState extends State<PantryScreen> {
 
   /// Quick-edit view: −/+ on every row instead of the adjust button.
   static bool _quickEdit = false;
+
+  /// "Out" group at the bottom: shown or folded away (remembered).
+  bool _outOpen = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      final v = p.getBool('pantryOutOpen');
+      if (v != null && mounted) setState(() => _outOpen = v);
+    });
+  }
+
+  void _toggleOut() {
+    setState(() => _outOpen = !_outOpen);
+    SharedPreferences.getInstance().then((p) => p.setBool('pantryOutOpen', _outOpen));
+  }
 
   @override
   void dispose() {
@@ -73,7 +91,9 @@ class _PantryScreenState extends State<PantryScreen> {
 
           final rows = <Widget>[];
           String? lastCat;
-          for (final p in items) {
+          // Things that ran out leave their shelf and wait at the bottom.
+          final out = items.where((p) => p.isOut).toList();
+          for (final p in items.where((p) => !p.isOut)) {
             if (_cat.isEmpty && p.category != lastCat) {
               lastCat = p.category;
               rows.add(Padding(
@@ -83,6 +103,42 @@ class _PantryScreenState extends State<PantryScreen> {
               ));
             }
             rows.add(_row(p));
+          }
+          if (out.isNotEmpty) {
+            rows.add(Padding(
+              padding: const EdgeInsets.fromLTRB(12, 18, 12, 4),
+              child: Material(
+                color: C.latte,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _toggleOut,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(children: [
+                      const Text('🫙', style: TextStyle(fontSize: 16)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(tx('Out (${out.length})', 'خلص (${out.length})'),
+                            style: const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
+                      ),
+                      Text(_outOpen ? tx('Hide', 'إخفاء') : tx('Show', 'إظهار'),
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: C.brown, fontSize: 12.5)),
+                      AnimatedRotation(
+                        turns: _outOpen ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: const Icon(Icons.expand_more_rounded, color: C.brown),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ));
+            if (_outOpen) {
+              for (final p in out) {
+                rows.add(Opacity(opacity: 0.6, child: _row(p)));
+              }
+            }
           }
 
           return Column(children: [
@@ -159,21 +215,10 @@ class _PantryScreenState extends State<PantryScreen> {
   Widget _row(PantryItem p) {
     final exp = p.expiresIn;
     final qtyColor = p.isOut ? C.blush : (p.isLow ? C.caramel : C.muted);
-    return Dismissible(
+    // No swipe-to-delete on purpose: removing is only possible from the
+    // item's window, after a confirmation.
+    return KeyedSubtree(
       key: ValueKey(p.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        padding: const EdgeInsetsDirectional.only(end: 24),
-        alignment: AlignmentDirectional.centerEnd,
-        decoration: BoxDecoration(color: C.blush, borderRadius: BorderRadius.circular(22)),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-      ),
-      onDismissed: (_) {
-        final snap = store.snapshot();
-        store.removePantry(p);
-        toast('${tx('Removed', 'انحذف')} ${p.label}', undo: snap);
-      },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Soft(

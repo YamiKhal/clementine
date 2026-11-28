@@ -4,6 +4,7 @@ import 'package:clementine/globals.dart';
 import 'package:clementine/core/units.dart';
 import 'package:clementine/models.dart';
 import 'package:clementine/ui/adjust_sheet.dart';
+import 'package:clementine/ui/pantry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -110,5 +111,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('¼ pack'), findsWidgets); // undo toast
     await tester.pump(const Duration(seconds: 6)); // let the store's sync/save timers run
+  });
+
+  test('removing keeps metadata; scanning or re-adding brings the item back', () {
+    final mayo = store.addScanned(code: '4006040000000', name: 'Mayonnaise', original: 'Thomy Mayo 250 ml', qty: 250, unit: 'ml');
+    mayo.photo = 'images/mayo.jpg';
+    store.removePantry(mayo);
+    expect(store.findPantry('mayonnaise'), isNull);
+
+    // purge (sync clean-up) must not drop it
+    store.pantry.items[mayo.id]!.updatedAt = 0;
+    store.pantry.purge();
+    expect(store.pantry.items.containsKey(mayo.id), isTrue);
+
+    // scanning its barcode revives it with history
+    final back = store.scanKnown('4006040000000')!;
+    expect(identical(back.item, mayo), isTrue);
+    expect([mayo.deleted, mayo.qty, mayo.unit, mayo.photo], [false, 250, 'ml', 'images/mayo.jpg']);
+
+    // removed again, then typed by name: same item comes back
+    store.removePantry(mayo);
+    final typed = store.addPantryText('mayonnaise')!;
+    expect(identical(typed, mayo), isTrue);
+    expect(mayo.products.single.name, 'Thomy Mayo 250 ml');
+  });
+
+  test('items without metadata are still cleaned up normally', () {
+    final tmp = PantryItem(name: 'Paper cups', qty: 1);
+    store.savePantry(tmp);
+    store.removePantry(tmp);
+    store.pantry.items[tmp.id]!.updatedAt = 0;
+    store.pantry.purge();
+    expect(store.pantry.items.containsKey(tmp.id), isFalse);
+  });
+
+  testWidgets('items that ran out move to a foldable "Out" group', (tester) async {
+    store.savePantry(PantryItem(name: 'Sumac', qty: 0, category: 'Spices'));
+    store.savePantry(PantryItem(name: 'Cumin', qty: 50, unit: 'g', category: 'Spices'));
+    await tester.pumpWidget(MaterialApp(scaffoldMessengerKey: messengerKey, home: const Scaffold(body: PantryScreen())));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.textContaining('Out ('), 200, scrollable: list);
+    await tester.scrollUntilVisible(find.text('Sumac'), 200, scrollable: list);
+    // Sumac (out) sits below the Out header
+    expect(tester.getTopLeft(find.text('Sumac')).dy,
+        greaterThan(tester.getTopLeft(find.textContaining('Out (')).dy));
+    await tester.scrollUntilVisible(find.textContaining('Out ('), -200, scrollable: list);
+    await tester.tap(find.textContaining('Out ('));
+    await tester.pumpAndSettle();
+    expect(find.text('Sumac'), findsNothing); // folded away
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 }

@@ -70,9 +70,13 @@ class Collection<T extends Entity> {
 
   int get _cutoff => nowMs() - _tombstoneTtl.inMilliseconds;
 
+  /// Removed pantry items that carry product metadata (barcodes, names,
+  /// pack sizes) are kept forever, so scanning them later brings them back.
+  static bool _keepForever(Entity e) => e is PantryItem && e.products.isNotEmpty;
+
   void purge() {
     final c = _cutoff;
-    items.removeWhere((_, e) => e.deleted && e.updatedAt < c);
+    items.removeWhere((_, e) => e.deleted && e.updatedAt < c && !_keepForever(e));
   }
 
   bool _differsFromBase() =>
@@ -150,7 +154,7 @@ class Collection<T extends Entity> {
     final c = _cutoff;
     final remote = <String, T>{
       for (final e in _decodeList(j is Map ? j['items'] : null))
-        if (!(e.deleted && e.updatedAt < c)) e.id: e,
+        if (!(e.deleted && e.updatedAt < c && !_keepForever(e))) e.id: e,
     };
     final remoteJson = {for (final e in remote.values) e.id: jsonEncode(e.toJson())};
     purge();
@@ -835,6 +839,14 @@ class AppStore extends ChangeNotifier {
     final typed = parsed.name.trim().isEmpty ? text.trim() : parsed.name.trim();
     if (typed.isEmpty) return null;
     final (name, ar) = splitName(typed);
+    final revived = findPantry(name, ar) == null ? _removedByName(name, ar) : null;
+    if (revived != null) {
+      // removed earlier: bring it back with its barcodes, picture and settings
+      _revive(revived);
+      _addAmount(revived, parsed.qty ?? revived.lastBuy ?? 1, parsed.qty == null ? revived.unit : parsed.unit);
+      savePantry(revived);
+      return revived;
+    }
     final existing = findPantry(name, ar);
     if (existing != null) {
       final q = parsed.qty;
@@ -991,6 +1003,42 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
+  /// A removed item that still knows this barcode.
+  PantryItem? _removedByBarcode(String code) {
+    final c = normalizeBarcode(code);
+    if (c == null) return null;
+    for (final p in pantry.items.values) {
+      if (p.deleted && p.products.any((r) => r.code == c)) return p;
+    }
+    return null;
+  }
+
+  /// A removed item with this name (still holding its metadata).
+  PantryItem? _removedByName(String name, [String? ar]) {
+    final keys = {dict.key(name), if (ar != null && ar.isNotEmpty) dict.key(ar)}..remove('');
+    for (final p in pantry.items.values) {
+      if (!p.deleted || p.isLeftover) continue;
+      if (keys.contains(dict.key(p.name)) || (p.ar != null && keys.contains(dict.key(p.ar!)))) return p;
+    }
+    return null;
+  }
+
+  /// Brings a removed item back (empty), with all its products/picture/settings.
+  PantryItem _revive(PantryItem p) {
+    p
+      ..deleted = false
+      ..qty = 0;
+    return p;
+  }
+
+  /// Live item with this name, or a removed one brought back.
+  PantryItem? findOrRevive(String name, [String? ar]) {
+    final live = findPantry(name, ar);
+    if (live != null) return live;
+    final removed = _removedByName(name, ar);
+    return removed == null ? null : _revive(removed);
+  }
+
   ProductRef? productByBarcode(PantryItem item, String code) {
     final c = normalizeBarcode(code);
     return item.products.where((r) => r.code == c).firstOrNull;
@@ -1019,8 +1067,12 @@ class AppStore extends ChangeNotifier {
   /// Scan of a barcode we already know: add that product's pack size to its
   /// pantry item, no questions asked. null = unknown barcode.
   ({PantryItem item, double added})? scanKnown(String code) {
-    final item = findByBarcode(code);
-    if (item == null) return null;
+    var item = findByBarcode(code);
+    if (item == null) {
+      final removed = _removedByBarcode(code);
+      if (removed == null) return null;
+      item = _revive(removed); // removed earlier: comes back with its history
+    }
     final ref = productByBarcode(item, code)!;
     final added = ref.qty != null
         ? _addAmount(item, ref.qty!, ref.unit)
@@ -1044,7 +1096,7 @@ class AppStore extends ChangeNotifier {
     final known = scanKnown(code);
     if (known != null) return known.item;
     final ref = ProductRef(code: code, name: original ?? '', qty: qty, unit: unit);
-    var item = findPantry(name, ar);
+    var item = findOrRevive(name, ar);
     if (item == null) {
       item = PantryItem(
         name: name,

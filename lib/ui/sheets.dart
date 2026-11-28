@@ -454,9 +454,11 @@ class _PantryEditorState extends State<_PantryEditor> {
       store.learnWord(p.name, p.ar!);
     // Same name as another item? Then it's the same thing: join them
     // (e.g. two ketchup brands both called "Ketchup").
-    final other = store.findPantry(p.name, p.ar);
+    final snapBefore = store.snapshot();
+    // a live item with this name, or a removed one (brought back with its barcodes)
+    final other = store.findPantry(p.name, p.ar) ?? store.findOrRevive(p.name, p.ar);
     if (other != null && other.id != p.id) {
-      final snap = store.snapshot();
+      final snap = snapBefore; // taken before a removed item was brought back
       if (widget.item != null) {
         store.mergeInto(p, other);
       } else {
@@ -857,12 +859,23 @@ class _PantryEditorState extends State<_PantryEditor> {
               if (widget.item != null)
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: C.blush),
-                  onPressed: () {
+                  onPressed: () async {
+                    final item = widget.item!;
+                    final linked = item.products.length;
+                    final ok = await confirm(
+                      context,
+                      linked == 0
+                          ? tx('Remove ${item.label}?', 'نشيل ${item.label}؟')
+                          : tx(
+                              'Remove ${item.label}? Its $linked linked products are kept — scanning one brings it back.',
+                              'نشيل ${item.label}؟ المنتجات المرتبطة ($linked) بتضل محفوظة — مسح وحدة منها بيرجّعه.'),
+                      action: tx('Remove', 'شيل'),
+                    );
+                    if (!ok || !context.mounted) return;
                     final snap = store.snapshot();
-                    store.removePantry(widget.item!);
+                    store.removePantry(item);
                     Navigator.pop(context);
-                    toast('${tx('Removed', 'انحذف')} ${widget.item!.label}',
-                        undo: snap);
+                    toast('${tx('Removed', 'انشال')} ${item.label}', undo: snap);
                   },
                   icon: const Icon(Icons.delete_outline_rounded),
                   label: Text(tx('Remove', 'احذف')),
