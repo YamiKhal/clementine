@@ -121,6 +121,8 @@ class PantryItem extends Entity {
     this.everyday = false,
     this.portion,
     this.leftoverOf,
+    this.buyUnit,
+    this.buyFactor,
   })  : essential = essential ?? (lowAt != null),
         products = [
           ...?products,
@@ -151,7 +153,7 @@ class PantryItem extends Entity {
   /// [lowAt] (or out). Non-essentials are allowed to run out quietly.
   bool essential;
 
-  /// Essentials: buy up to this amount.
+  /// Older versions: 'buy up to' amount. No longer used.
   double? target;
 
   /// Picked preset icon (emoji) — overrides the automatic one.
@@ -174,6 +176,12 @@ class PantryItem extends Entity {
 
   /// Recipe id when this item is leftovers of a cooked meal.
   String? leftoverOf;
+
+  /// How it's bought when different from how it's counted, e.g. bread
+  /// counted in pieces but bought by the pack: buyUnit 'pack', buyFactor 5
+  /// (1 pack = 5 pcs). Learned from the shopping list.
+  String? buyUnit;
+  double? buyFactor;
 
   bool get isOut => qty <= 0;
   bool get isLow => !isOut && lowAt != null && qty <= lowAt!;
@@ -209,6 +217,8 @@ class PantryItem extends Entity {
         everyday: j['everyday'] == true,
         portion: _d(j['portion']),
         leftoverOf: j['leftoverOf'] as String?,
+        buyUnit: j['buyUnit'] as String?,
+        buyFactor: _d(j['buyFactor']),
       );
 
   @override
@@ -230,6 +240,8 @@ class PantryItem extends Entity {
         if (everyday) 'everyday': true,
         if (portion != null) 'portion': portion,
         if (leftoverOf != null) 'leftoverOf': leftoverOf,
+        if (buyUnit != null) 'buyUnit': buyUnit,
+        if (buyFactor != null) 'buyFactor': buyFactor,
       };
 
   PantryItem copy() => PantryItem.fromJson(toJson());
@@ -462,6 +474,7 @@ class ShopItem extends Entity {
     this.ar,
     this.qty,
     this.unit = '',
+    this.forKey,
   });
 
   String name;
@@ -474,6 +487,10 @@ class ShopItem extends Entity {
   double? qty;
   String unit;
 
+  /// Set when this is not an extra but the amount/unit someone chose for an
+  /// automatic line (restock or planned meal), e.g. `restock:<item id>`.
+  String? forKey;
+
   factory ShopItem.fromJson(Map<String, dynamic> j) => ShopItem(
         id: j['id'] as String,
         updatedAt: _i(j['updatedAt']) ?? 0,
@@ -483,6 +500,7 @@ class ShopItem extends Entity {
         ar: j['ar'] as String?,
         qty: _d(j['qty']),
         unit: j['unit'] as String? ?? '',
+        forKey: j['forKey'] as String?,
       );
 
   @override
@@ -492,6 +510,7 @@ class ShopItem extends Entity {
         if (ar != null) 'ar': ar,
         if (qty != null) 'qty': qty,
         if (unit.isNotEmpty) 'unit': unit,
+        if (forKey != null) 'forKey': forKey,
       };
 }
 

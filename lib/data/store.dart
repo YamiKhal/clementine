@@ -255,17 +255,27 @@ class ShopLine {
     this.unit = '',
     required this.kind,
     this.manual,
+    this.override,
     this.recipes = const [],
     this.have,
+    required this.key,
   });
   final String name;
   final String? ar;
+
+  /// What to buy, in the shopping unit (null = not decided yet).
   final double? qty;
   final String unit;
 
   /// plan | low | out | extra
   final String kind;
+
+  /// The entry itself for extras someone typed in.
   final ShopItem? manual;
+
+  /// Amount/unit someone chose for an automatic line (list-only).
+  final ShopItem? override;
+  final String key;
   final List<Recipe> recipes;
   final PantryItem? have;
 
@@ -1381,107 +1391,160 @@ class AppStore extends ChangeNotifier {
       }
     }
 
+    // amounts/units chosen on the list for automatic lines
+    final overrides = {
+      for (final m in shopping.live)
+        if (m.forKey != null) m.forKey!: m,
+    };
     final out = <ShopLine>[];
     final planned = <String>{};
     needs.forEach((key, n) {
       final item = findPantry(n.name, n.ar);
+      final lk = 'plan:$key';
+      final ov = overrides[lk];
+      double? qty;
       if (!n.hasAmount) {
-        if (item == null || item.isOut) {
-          out.add(ShopLine(name: n.name, ar: n.ar, kind: 'plan', recipes: n.recipes.toList()));
-          planned.add(key);
+        if (item != null && !item.isOut) return;
+      } else {
+        var have = 0.0;
+        if (item != null) {
+          have = convert(item.qty, item.unit, n.unit) ?? (item.qty > 0 ? double.infinity : 0.0);
         }
-        return;
+        final rem = n.amount - have;
+        if (rem <= 1e-6) return;
+        qty = roundUpNice(rem, n.unit);
       }
-      var have = 0.0;
-      if (item != null) {
-        have = convert(item.qty, item.unit, n.unit) ?? (item.qty > 0 ? double.infinity : 0.0);
-      }
-      final rem = n.amount - have;
-      if (rem > 1e-6) {
-        out.add(ShopLine(
-          name: n.name,
-          ar: n.ar,
-          qty: roundUpNice(rem, n.unit),
-          unit: n.unit,
-          kind: 'plan',
-          recipes: n.recipes.toList(),
-          have: item,
-        ));
-        planned.add(key);
-      }
+      planned.add(key);
+      out.add(ShopLine(
+        name: n.name,
+        ar: n.ar,
+        qty: ov != null ? ov.qty : qty,
+        unit: ov != null ? ov.unit : n.unit,
+        kind: 'plan',
+        recipes: n.recipes.toList(),
+        have: item,
+        override: ov,
+        key: lk,
+      ));
     });
 
+    // ⭐ essentials below their restock level: listed, amount up to you
     for (final p in pantry.live) {
       if (!p.needsRestock || p.isLeftover || planned.contains(dict.key(p.name))) continue;
-      final t = p.target;
+      final lk = 'restock:${p.id}';
+      final ov = overrides[lk];
       out.add(ShopLine(
         name: p.name,
         ar: p.ar,
-        qty: (t != null && t > p.qty) ? roundUpNice(t - p.qty, p.unit) : null,
-        unit: (t != null && t > p.qty) ? p.unit : '',
+        qty: ov?.qty,
+        unit: ov?.unit ?? p.buyUnit ?? p.unit,
         kind: p.isOut ? 'out' : 'low',
         have: p,
+        override: ov,
+        key: lk,
       ));
     }
     for (final m in shopping.live) {
-      out.add(ShopLine(name: m.name, ar: m.ar, qty: m.qty, unit: m.unit, kind: 'extra', manual: m));
+      if (m.forKey != null) continue;
+      out.add(ShopLine(name: m.name, ar: m.ar, qty: m.qty, unit: m.unit, kind: 'extra', manual: m, key: 'extra:${m.id}'));
     }
     return out;
+  }
+
+  /// Stable id of a shopping line (in-store checklist, list-only amounts).
+  static String lineKey(ShopLine l) => l.key;
+
+  /// [qty] [unit] expressed in the item's own unit, using real conversions
+  /// (g↔kg…) or the item's learned pack size (1 pack = 5 pcs).
+  double? toItemUnits(PantryItem item, double qty, String unit) {
+    final c = convert(qty, unit, item.unit);
+    if (c != null) return c;
+    final f = item.buyFactor;
+    if (f != null && item.buyUnit == unit) return qty * f;
+    return null;
+  }
+
+  /// True when [unit] can't be converted to the item's unit without a pack size.
+  bool needsPackSize(PantryItem? item, String unit) =>
+      item != null && item.unit != unit && convert(1, unit, item.unit) == null;
+
+  /// Remembers "1 [unit] = [factor] × item unit" for this item.
+  void setPackSize(PantryItem item, String unit, double factor) {
+    item
+      ..buyUnit = unit
+      ..buyFactor = factor;
+    _put(pantry, item);
+  }
+
+  /// Sets what to buy for a line — only the list changes, never the pantry.
+  void planPurchase(ShopLine l, double? qty, String unit) {
+    final m = l.manual;
+    if (m != null) {
+      m
+        ..qty = qty
+        ..unit = unit;
+      _put(shopping, m);
+      return;
+    }
+    final ov = l.override ?? ShopItem(name: l.name, ar: l.ar, forKey: l.key);
+    ov
+      ..qty = qty
+      ..unit = unit
+      ..deleted = false;
+    _put(shopping, ov);
+  }
+
+  /// Takes a line off the list without touching the pantry.
+  void dropLine(ShopLine l) {
+    final e = l.manual ?? l.override;
+    if (e == null) return;
+    e.deleted = true;
+    _put(shopping, e);
   }
 
   /// Shopping mode "Done": everything ticked goes into the pantry.
   int buyAll(List<ShopLine> lines) {
     var n = 0;
     for (final l in lines) {
-      buy(l);
+      receive(l);
       n++;
     }
     return n;
   }
 
-  /// Stable id of a shopping line (for the in-store checklist).
-  static String lineKey(ShopLine l) => '${l.kind}:${l.manual?.id ?? dict.key(l.name)}';
-
-  /// Marks a shopping line as bought: it goes straight into the pantry.
-  PantryItem? buy(ShopLine l, {double? amount, String? unit}) {
-    final m = l.manual;
-    if (m != null) {
-      m.deleted = true;
-      _put(shopping, m);
-    }
-    var item = findPantry(l.name, l.ar);
-    double? q = amount;
-    String? u = amount != null ? (unit ?? l.unit) : null;
+  /// Bought: [qty] [unit] (default: what the line says) go into the pantry,
+  /// converted to the item's unit (3 packs → 15 pcs). The line then goes away.
+  PantryItem receive(ShopLine l, {double? qty, String? unit}) {
+    var item = l.have ?? findOrRevive(l.name, l.ar);
+    var q = qty ?? l.qty;
+    var u = unit ?? l.unit;
     if (q == null) {
-      if (l.qty != null) {
-        q = l.qty;
-        u = l.unit.isEmpty && item != null ? item.unit : l.unit;
-      } else if (item != null) {
-        q = item.lastBuy ?? (item.lowAt != null ? item.lowAt! * 2 : defaultBuy(item.unit));
-        u = item.unit;
-      } else if (m == null || emojiFor(l.name, fallback: '') != '' || dict.toAr(l.name) != null || dict.toEn(l.name) != null) {
-        q = 1;
-        u = l.unit;
-      } else {
-        return null; // manual non-food item: just tick it off
-      }
+      // nothing decided: the usual amount
+      q = item?.lastBuy ?? (item != null ? defaultBuy(item.unit) : 1);
+      u = item?.unit ?? u;
     }
-    final double qty = q ?? 1;
-    final String un = u ?? l.unit;
     if (item == null) {
-      item = PantryItem(name: l.name, ar: l.ar, qty: qty, unit: un, category: guessCategory(l.name));
+      item = PantryItem(name: l.name, ar: l.ar, qty: q, unit: u, category: guessCategory(l.name));
+      item.lastBuy = q;
     } else {
-      final add = convert(qty, un, item.unit);
+      final add = toItemUnits(item, q, u);
       if (add != null) {
         item.qty = _r(item.qty + add);
+        item.lastBuy = add;
       } else if (item.qty <= 0) {
         item
-          ..qty = qty
-          ..unit = un;
+          ..qty = q
+          ..unit = u;
+      } else {
+        item.qty = _r(item.qty + (item.lastBuy ?? stepFor(item.unit)));
       }
     }
-    if (amount != null) item.lastBuy = convert(amount, un, item.unit) ?? amount;
     _put(pantry, item);
+    final e = l.manual ?? l.override;
+    if (e != null) {
+      e.deleted = true;
+      _put(shopping, e);
+    }
     return item;
   }
 }

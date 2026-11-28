@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:clementine/globals.dart';
 import 'package:clementine/i18n.dart';
 import 'package:clementine/theme.dart';
+import 'package:clementine/ui/shop_line_sheet.dart';
+import 'package:clementine/ui/shopping.dart';
 import 'package:clementine/ui/shopping_mode.dart';
 import 'package:clementine/ui/week_planner.dart';
 import 'package:flutter/material.dart';
@@ -29,15 +31,38 @@ void main() {
     await store.init();
   });
 
-  test('only essentials restock; others may run out quietly', () {
+  test('only essentials restock — listed without a forced amount', () {
     store.savePantry(PantryItem(name: 'Rice', qty: 0, unit: 'kg', essential: true, lowAt: 1, target: 5));
     store.savePantry(PantryItem(name: 'Chips', qty: 0));
     final lines = store.shoppingLines();
     final rice = lines.firstWhere((l) => l.name == 'Rice');
-    expect([rice.qty, rice.unit], [5, 'kg']);
+    expect(rice.qty, isNull, reason: 'you decide how much to buy');
+    expect(rice.unit, 'kg');
     expect(lines.any((l) => l.name == 'Chips'), isFalse);
-    store.buy(rice);
-    expect(store.findPantry('rice')!.qty, 5);
+    store.receive(rice, qty: 2, unit: 'kg');
+    expect(store.findPantry('rice')!.qty, 2);
+    expect(store.shoppingLines().any((l) => l.name == 'Rice'), isFalse);
+  });
+
+  test('Arabic bread: counted in pieces, bought in packs', () {
+    final bread = PantryItem(name: 'Pita bread', qty: 1, unit: 'pcs', essential: true, lowAt: 2);
+    store.savePantry(bread);
+    var line = store.shoppingLines().firstWhere((l) => l.name == 'Pita bread');
+    // on the list: 3 packs, 1 pack = 5 pcs (list-only; pantry untouched)
+    expect(store.needsPackSize(bread, 'pack'), isTrue);
+    store.setPackSize(bread, 'pack', 5);
+    store.planPurchase(line, 3, 'pack');
+    expect(bread.qty, 1);
+    line = store.shoppingLines().firstWhere((l) => l.name == 'Pita bread');
+    expect([line.qty, line.unit], [3, 'pack'], reason: 'the list remembers the choice');
+    // bought: 3 packs -> +15 pcs
+    store.receive(line);
+    expect([bread.qty, bread.unit], [16, 'pcs']);
+    expect(store.shoppingLines().any((l) => l.name == 'Pita bread'), isFalse);
+    // next time it runs low, the list suggests packs
+    store.setQty(bread, 1);
+    expect(store.shoppingLines().firstWhere((l) => l.name == 'Pita bread').unit, 'pack');
+    expect(store.toItemUnits(bread, 2, 'pack'), 10);
   });
 
   test('items saved with an old lowAt count as essential', () {
@@ -142,4 +167,38 @@ void main() {
       appLang.value = 'en';
     });
   }
+
+  testWidgets('shopping entry window: packs convert to pieces; circle only ticks', (tester) async {
+    appLang.value = 'en';
+    final cheese = PantryItem(name: 'Cheese slices', qty: 0, unit: 'pcs', essential: true, lowAt: 2);
+    store.savePantry(cheese);
+    store.setPackSize(cheese, 'pack', 10);
+    final line = store.shoppingLines().firstWhere((l) => l.name == 'Cheese slices');
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(),
+      scaffoldMessengerKey: messengerKey,
+      home: Builder(builder: (ctx) => Scaffold(body: TextButton(onPressed: () => showShopLine(ctx, line), child: const Text('open')))),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('pack'), findsOneWidget); // list unit defaults to how it's bought
+    await tester.enterText(find.byType(TextField).first, '2');
+    await tester.pump();
+    expect(find.textContaining('+20 pcs'), findsOneWidget);
+    await tester.tap(find.text('Add to pantry'));
+    await tester.pumpAndSettle();
+    expect(cheese.qty, 20);
+
+    // the list's circle: in the cart, pantry untouched
+    store.setQty(cheese, 0);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), scaffoldMessengerKey: messengerKey, home: const Scaffold(body: ShoppingScreen())));
+    await tester.pumpAndSettle();
+    final row = find.ancestor(of: find.text('Cheese slices'), matching: find.byType(Row)).first;
+    await tester.tap(find.descendant(of: row, matching: find.byType(GestureDetector)).first);
+    await tester.pump();
+    expect(cheese.qty, 0);
+    expect(find.byIcon(Icons.check_rounded), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
 }

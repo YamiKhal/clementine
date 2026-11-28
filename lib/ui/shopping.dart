@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/emoji.dart';
 import '../core/units.dart';
@@ -8,12 +9,12 @@ import '../globals.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import 'kit.dart';
-import 'sheets.dart';
+import 'shop_line_sheet.dart';
 import 'shopping_mode.dart';
 
-/// Built automatically: planned meals (next 7 days) minus pantry,
-/// plus running-low items, plus manual extras.
-/// Tap = bought (goes into the pantry). Hold = choose the amount.
+/// Built automatically: planned meals minus pantry, plus essentials below
+/// their restock level, plus extras. Circle = in the cart (list only).
+/// Tap an entry = choose amount/unit, or put it into the pantry.
 class ShoppingScreen extends StatefulWidget {
   const ShoppingScreen({super.key});
 
@@ -24,6 +25,25 @@ class ShoppingScreen extends StatefulWidget {
 class _ShoppingScreenState extends State<ShoppingScreen> {
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
+
+  /// Ticked = in the cart. Shared with shopping mode; only "Add to pantry"
+  /// changes the pantry.
+  Set<String> _cart = {};
+  SharedPreferences? _p;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      _p = p;
+      if (mounted) setState(() => _cart = (p.getStringList('cart') ?? const []).toSet());
+    });
+  }
+
+  void _toggle(String key) {
+    setState(() => _cart.contains(key) ? _cart.remove(key) : _cart.add(key));
+    _p?.setStringList('cart', _cart.toList());
+  }
 
   @override
   void dispose() {
@@ -37,15 +57,6 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     store.addShop(text);
     _ctrl.clear();
     _focus.requestFocus();
-  }
-
-  void _buy(ShopLine l) {
-    final snap = store.snapshot();
-    final it = store.buy(l);
-    toast(
-      it == null ? '${tx('Ticked off', 'تم')} ${l.label} ✓' : '${tx('In the pantry', 'بالمؤونة')}: ${it.label} · ${pretty(it.qty, it.unit)}',
-      undo: snap,
-    );
   }
 
   void _copy(List<ShopLine> lines) {
@@ -126,8 +137,8 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
                   child: Text(
-                      tx('Tap = bought, straight into the pantry · Hold = set amount · Works offline',
-                          'اضغط = اشتريته وبينضاف للمؤونة · اضغط مطولاً = حدد الكمية · بيشتغل بدون إنترنت'),
+                      tx('○ = in the cart · Tap an entry to set the amount or put it in the pantry · Works offline',
+                          '○ = بالسلة · اضغط على الغرض لتحدد الكمية أو تحطه بالمؤونة · بيشتغل بدون إنترنت'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: C.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
@@ -145,25 +156,40 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Soft(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 16, 12),
-            onTap: () => _buy(l),
-            onLongPress: () => showBuyDialog(context, l),
+            onTap: () => showShopLine(context, l),
             child: Row(children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: C.tan, width: 2),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _toggle(l.key),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 12),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _cart.contains(l.key) ? C.sage : Colors.transparent,
+                      border: Border.all(color: _cart.contains(l.key) ? C.sage : C.tan, width: 2),
+                    ),
+                    child: _cart.contains(l.key)
+                        ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+                        : null,
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
               Text(emojiFor(l.name), style: const TextStyle(fontSize: 20)),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l.label, style: bold),
+                    Text(l.label,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: _cart.contains(l.key) ? C.muted : C.cocoa,
+                          decoration: _cart.contains(l.key) ? TextDecoration.lineThrough : null,
+                        )),
                     if (l.note.isNotEmpty)
                       Text(l.note,
                           maxLines: 1,
@@ -172,9 +198,11 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                   ],
                 ),
               ),
-              if (l.qty != null)
-                Text(pretty(l.qty, l.unit),
-                    style: const TextStyle(fontWeight: FontWeight.w900, color: C.brown)),
+              Text(l.qty != null ? pretty(l.qty, l.unit) : tx('how many?', 'كم؟'),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      color: l.qty != null ? C.brown : C.tan,
+                      fontSize: l.qty != null ? 14 : 12.5)),
             ]),
           ),
         ),

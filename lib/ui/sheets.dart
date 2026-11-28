@@ -420,8 +420,6 @@ class _PantryEditorState extends State<_PantryEditor> {
   late final _qty = TextEditingController(text: fmtNum(p.qty));
   late final _low =
       TextEditingController(text: p.lowAt == null ? '' : fmtNum(p.lowAt!));
-  late final _target =
-      TextEditingController(text: p.target == null ? '' : fmtNum(p.target!));
   late final _portion =
       TextEditingController(text: p.portion == null ? '' : fmtNum(p.portion!));
 
@@ -430,7 +428,6 @@ class _PantryEditorState extends State<_PantryEditor> {
     _names.dispose();
     _qty.dispose();
     _low.dispose();
-    _target.dispose();
     _portion.dispose();
     super.dispose();
   }
@@ -448,7 +445,7 @@ class _PantryEditorState extends State<_PantryEditor> {
       ..ar = n.ar
       ..qty = max(0.0, parseNum(_qty.text) ?? 0.0)
       ..lowAt = p.essential ? parseNum(_low.text) : null
-      ..target = p.essential ? parseNum(_target.text) : null
+      ..target = null
       ..portion = p.everyday ? parseNum(_portion.text) : null;
     if (n.teach && p.ar != null && !isArabic(p.name))
       store.learnWord(p.name, p.ar!);
@@ -791,23 +788,13 @@ class _PantryEditorState extends State<_PantryEditor> {
             ),
             _drawer(
                 p.essential,
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _low,
-                      keyboardType: numKb,
-                      decoration: deco(tx('Restock at', 'جيب لما يوصل')),
-                    ),
+                TextField(
+                  controller: _low,
+                  keyboardType: numKb,
+                  decoration: deco(
+                    '${tx('Add to the shopping list when at or below', 'ضيفه لقائمة التسوق لما يوصل أو يقل عن')} (${unitLabel(p.unit)})',
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _target,
-                      keyboardType: numKb,
-                      decoration: deco(tx('Buy up to', 'اشتري لحد')),
-                    ),
-                  ),
-                ])),
+                )),
             _toggle(
               '🍽️',
               tx('On the table', 'عالسفرة'),
@@ -888,61 +875,4 @@ class _PantryEditorState extends State<_PantryEditor> {
       ),
     );
   }
-}
-
-// ===========================================================================
-// "How much did you buy?" (long-press on a shopping line)
-// ===========================================================================
-
-Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
-  final item = store.findPantry(l.name, l.ar);
-  var unit = l.qty != null ? l.unit : (item?.unit ?? l.unit);
-  final ctrl = TextEditingController(
-      text: l.qty != null
-          ? fmtNum(l.qty!)
-          : fmtNum(item?.lastBuy ?? defaultBuy(unit)));
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
-        backgroundColor: C.cream,
-        title: Text('${emojiFor(l.name)} ${l.label}',
-            style: const TextStyle(fontWeight: FontWeight.w900)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: deco(tx('How much did you get?', 'قديش جبت؟')),
-              onSubmitted: (_) => Navigator.pop(ctx, true),
-            ),
-            const SizedBox(height: 10),
-            UnitPicker(unit: unit, onChanged: (u) => setLocal(() => unit = u)),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(tx('Cancel', 'إلغاء'))),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(tx('Into pantry', 'عالمؤونة'))),
-        ],
-      ),
-    ),
-  );
-  final amount = parseNum(ctrl.text);
-  ctrl.dispose();
-  if (ok != true || amount == null) return;
-  final snap = store.snapshot();
-  final it = store.buy(l, amount: amount, unit: unit);
-  toast(
-      it == null
-          ? '${tx('Ticked off', 'تم')} ${l.label}'
-          : '${tx('In the pantry', 'بالمؤونة')}: ${it.label} · ${pretty(it.qty, it.unit)}',
-      undo: snap);
 }
