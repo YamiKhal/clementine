@@ -11,6 +11,7 @@ import 'services/bridge.dart';
 import 'services/desktop.dart';
 import 'services/notifications.dart';
 import 'services/updater.dart';
+import 'ui/item_avatar.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,7 +49,10 @@ Future<void> main(List<String> args) async {
   await Bridge.init();
 
   runApp(const ClementineApp());
-  WidgetsBinding.instance.addPostFrameCallback((_) => Bridge.deliverInitial());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    Bridge.deliverInitial();
+    recoverLostPhoto(); // photo taken while Android had closed the app
+  });
   unawaited(Bridge.updateWidget(store));
 
   final launch = await Notifs.launchPayload();

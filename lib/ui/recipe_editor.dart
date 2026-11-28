@@ -11,6 +11,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'bilingual.dart';
+import 'item_avatar.dart';
 import 'kit.dart';
 
 class _StepItem {
@@ -129,8 +130,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
       );
       if (src == null) return;
       if (src == ImageSource.camera) {
-        final f = await picker.pickImage(
-            source: ImageSource.camera, maxWidth: 1600, imageQuality: 82);
+        final f = await pickWithRecovery(ImageSource.camera, 'recipe:${r.id}');
         if (f != null) files = [f];
       } else {
         files = await picker.pickMultiImage(maxWidth: 1600, imageQuality: 82);

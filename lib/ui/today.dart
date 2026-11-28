@@ -37,10 +37,8 @@ class TodayScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Header(
-                // "Saturday, 28 November"
-                '${weekdayLong(now.weekday)}${isAr ? '،' : ','} ${now.day} ${monthName(now.month)}',
-                emoji: '🍊',
+              _TodayHeader(
+                now: now,
                 actions: [
                   IconButton(
                     tooltip: tx('Voice add', 'إضافة بالصوت'),
@@ -233,4 +231,33 @@ class _TableChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Compact top bar: little Clementine logo + the date in two light lines.
+class _TodayHeader extends StatelessWidget {
+  const _TodayHeader({required this.now, required this.actions});
+  final DateTime now;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 10, 8, 4),
+        child: Row(children: [
+          Image.asset('assets/icon.png', width: 36, height: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(weekdayLong(now.weekday),
+                    style: const TextStyle(color: C.muted, fontWeight: FontWeight.w800, fontSize: 14)),
+                Text('${now.day} ${monthName(now.month)}',
+                    style: const TextStyle(color: C.muted, fontWeight: FontWeight.w600, fontSize: 13)),
+              ],
+            ),
+          ),
+          ...actions,
+        ]),
+      );
 }

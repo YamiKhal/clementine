@@ -983,16 +983,55 @@ class AppStore extends ChangeNotifier {
   // ------------------------------------------------------- barcodes etc
 
   PantryItem? findByBarcode(String code) {
+    final c = normalizeBarcode(code);
+    if (c == null) return null;
     for (final p in pantry.live) {
-      if (p.barcodes.contains(code)) return p;
+      if (p.products.any((r) => r.code == c)) return p;
     }
     return null;
   }
 
-  /// Adds a scanned product (or more of it). [photo] is a repo path.
-  /// [original] = the product's name on the package (kept as metadata).
-  /// Naming it like an existing item (e.g. "Ketchup") attaches this barcode
-  /// to that item instead of creating a new one.
+  ProductRef? productByBarcode(PantryItem item, String code) {
+    final c = normalizeBarcode(code);
+    return item.products.where((r) => r.code == c).firstOrNull;
+  }
+
+  /// Adds [qty] [unit] to [item] (converted to the item's unit when possible).
+  /// Returns what was actually added in the item's unit.
+  double _addAmount(PantryItem item, double qty, String unit) {
+    final add = convert(qty, unit, item.unit);
+    if (add != null) {
+      item.qty = _r(item.qty + add);
+      return add;
+    }
+    if (item.qty <= 0) {
+      // nothing left in the old unit: switch to the product's unit
+      item
+        ..qty = qty
+        ..unit = unit;
+      return qty;
+    }
+    final step = item.lastBuy ?? stepFor(item.unit);
+    item.qty = _r(item.qty + step);
+    return step;
+  }
+
+  /// Scan of a barcode we already know: add that product's pack size to its
+  /// pantry item, no questions asked. null = unknown barcode.
+  ({PantryItem item, double added})? scanKnown(String code) {
+    final item = findByBarcode(code);
+    if (item == null) return null;
+    final ref = productByBarcode(item, code)!;
+    final added = ref.qty != null
+        ? _addAmount(item, ref.qty!, ref.unit)
+        : _addAmount(item, item.lastBuy ?? stepFor(item.unit), item.unit);
+    _put(pantry, item);
+    return (item: item, added: added);
+  }
+
+  /// First scan of a new barcode: link it (with its pack size) to the item
+  /// called [name] — an existing one, e.g. "Ketchup", or a new one — and add
+  /// one pack. [original] = the product's name on the package.
   PantryItem addScanned({
     required String code,
     required String name,
@@ -1002,27 +1041,41 @@ class AppStore extends ChangeNotifier {
     String unit = '',
     String? photo,
   }) {
-    var item = findByBarcode(code) ?? findPantry(name, ar);
-    final ref = ProductRef(code: code, name: original ?? '');
+    final known = scanKnown(code);
+    if (known != null) return known.item;
+    final ref = ProductRef(code: code, name: original ?? '', qty: qty, unit: unit);
+    var item = findPantry(name, ar);
     if (item == null) {
       item = PantryItem(
         name: name,
         ar: ar,
         qty: qty ?? 1,
-        unit: unit,
+        unit: qty == null ? '' : unit,
         category: guessCategory(name),
         photo: photo,
         products: [ref],
       );
     } else {
-      final add = qty == null ? (item.lastBuy ?? stepFor(item.unit)) : (convert(qty, unit, item.unit) ?? qty);
-      item.qty = _r(item.qty + add);
+      _addAmount(item, qty ?? item.lastBuy ?? stepFor(item.unit), qty == null ? item.unit : unit);
       _attach(item, ref);
       item.photo ??= photo;
-      if (qty != null) item.lastBuy = convert(qty, unit, item.unit) ?? qty;
     }
     _put(pantry, item);
     return item;
+  }
+
+  /// Sets an item's amount (adjust window).
+  void setQty(PantryItem p, double qty) {
+    p.qty = max(0.0, _r(qty));
+    _put(pantry, p);
+  }
+
+  /// Saves edits to a linked product (name / pack size).
+  void updateProduct(PantryItem item, ProductRef ref, {String? name, double? qty, String? unit}) {
+    if (name != null) ref.name = name.trim();
+    ref.qty = qty;
+    if (unit != null) ref.unit = unit;
+    _put(pantry, item);
   }
 
   /// Adds [ref] to [item] unless it's already there (same barcode or name).
@@ -1076,7 +1129,7 @@ class AppStore extends ChangeNotifier {
     return into;
   }
 
-  /// Normalised product text for matching receipt lines / package names:
+  /// Normalised product text for matching package names:
   /// lowercase, no sizes ("500g", "1,5l"), no punctuation, no stray numbers.
   static String productKey(String s) => s
       .toLowerCase()
@@ -1085,68 +1138,6 @@ class AppStore extends ChangeNotifier {
       .replaceAll(RegExp(r'[^a-zÀ-ɏ؀-ۿ ]', unicode: true), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-
-  /// Best pantry item for a product name from a receipt or package.
-  /// Learned names (metadata) first, then the item names themselves.
-  PantryItem? matchProduct(String raw) {
-    final key = productKey(raw);
-    if (key.length < 2) return null;
-    final words = key.split(' ').where((w) => w.length > 1).toSet();
-    PantryItem? best;
-    var bestScore = 0.0;
-    double score(String other) {
-      final k = productKey(other);
-      if (k.isEmpty) return 0;
-      if (k == key) return 1;
-      final o = k.split(' ').where((w) => w.length > 1).toSet();
-      if (o.isEmpty || words.isEmpty) return 0;
-      final common = o.intersection(words).length;
-      return common / (o.length > words.length ? o.length : words.length);
-    }
-
-    for (final p in pantry.live) {
-      if (p.isLeftover) continue;
-      for (final ref in p.products) {
-        if (ref.name.isEmpty) continue;
-        final s = score(ref.name);
-        if (s > bestScore) {
-          bestScore = s;
-          best = p;
-        }
-      }
-      // the item's own name inside the receipt text ("…TOMATEN KETCHUP…")
-      final own = productKey(p.name);
-      if (own.length > 2 && (' $key ').contains(' $own ')) {
-        final s = 0.75;
-        if (s > bestScore) {
-          bestScore = s;
-          best = p;
-        }
-      }
-    }
-    return bestScore >= 0.6 ? best : null;
-  }
-
-  /// Receipt line bought: add to [item] (or create it) and remember the
-  /// receipt's name so the next receipt matches by itself.
-  PantryItem addFromReceipt({
-    required String receiptName,
-    PantryItem? item,
-    String? newName,
-    double count = 1,
-  }) {
-    var target = item;
-    if (target == null) {
-      final (n, a) = splitName(newName ?? receiptName);
-      target = findPantry(n, a) ??
-          PantryItem(name: n, ar: a, qty: 0, category: guessCategory(n));
-    }
-    final per = target.lastBuy ?? (target.unit.isEmpty || target.unit == 'pcs' ? 1.0 : defaultBuy(target.unit));
-    target.qty = _r(target.qty + per * count);
-    _attach(target, ProductRef(name: receiptName.trim()));
-    _put(pantry, target);
-    return target;
-  }
 
   /// Saves downloaded/picked bytes as a repo photo (uploaded on next sync).
   Future<String> addPhotoBytes(List<int> bytes, {String ext = 'jpg'}) async {

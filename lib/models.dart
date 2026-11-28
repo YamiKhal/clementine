@@ -161,7 +161,7 @@ class PantryItem extends Entity {
   String? photo;
 
   /// Store products that count as this item ("metadata"): each with its
-  /// barcode and/or original name (from the package or a receipt). Two
+  /// barcode, original package name and pack size. Two
   /// ketchup brands can both point at one "Ketchup" item.
   List<ProductRef> products;
 
@@ -235,23 +235,42 @@ class PantryItem extends Entity {
   PantryItem copy() => PantryItem.fromJson(toJson());
 }
 
-/// One store product linked to a pantry item.
+/// One store product linked to a pantry item ("metadata").
 class ProductRef {
-  ProductRef({this.code, this.name = ''});
+  ProductRef({String? code, this.name = '', this.qty, this.unit = ''}) : code = normalizeBarcode(code);
 
-  /// Barcode (EAN/UPC), if known.
+  /// Barcode (EAN/UPC), if known — always stored as EAN-13 digits.
   String? code;
 
-  /// Original name as printed on the package or receipt.
+  /// Original name as printed on the package.
   String name;
 
-  factory ProductRef.fromJson(Map<String, dynamic> j) =>
-      ProductRef(code: j['code'] as String?, name: j['name'] as String? ?? '');
+  /// Pack size: what one scan adds (e.g. 400 g). null = unknown.
+  double? qty;
+  String unit;
+
+  factory ProductRef.fromJson(Map<String, dynamic> j) => ProductRef(
+        code: j['code'] as String?,
+        name: j['name'] as String? ?? '',
+        qty: _d(j['qty']),
+        unit: j['unit'] as String? ?? '',
+      );
 
   Map<String, dynamic> toJson() => {
         if (code != null) 'code': code,
         if (name.isNotEmpty) 'name': name,
+        if (qty != null) 'qty': qty,
+        if (unit.isNotEmpty) 'unit': unit,
       };
+}
+
+/// Same barcode, same text: scanners report a UPC-A as 12 digits one time
+/// and as EAN-13 (leading 0) the next. Store/compare the 13-digit form.
+String? normalizeBarcode(String? code) {
+  if (code == null) return null;
+  final d = code.replaceAll(RegExp(r'\D'), '');
+  if (d.isEmpty) return null;
+  return d.length == 12 ? '0$d' : d;
 }
 
 class Ingredient {

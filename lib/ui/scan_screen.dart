@@ -7,6 +7,7 @@ import '../core/emoji.dart';
 import '../core/units.dart';
 import '../globals.dart';
 import '../i18n.dart';
+import '../models.dart';
 import '../services/food_facts.dart';
 import '../theme.dart';
 import 'bilingual.dart';
@@ -30,12 +31,17 @@ class ScanScreen extends StatefulWidget {
 
 class _ScanScreenState extends State<ScanScreen> {
   final _cam = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
+    // We do our own pacing (cooldown below) so the same bottle can be
+    // scanned again for a second pack.
+    detectionSpeed: DetectionSpeed.normal,
     formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA, BarcodeFormat.upcE],
   );
   bool _busy = false;
-  String? _last;
   int _added = 0;
+
+  /// No new scan is taken until this moment (4 s after the last one).
+  DateTime _readyAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _cooldown = Duration(seconds: 4);
 
   @override
   void dispose() {
@@ -45,27 +51,28 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Future<void> _onDetect(BarcodeCapture cap) async {
     final code = cap.barcodes.firstOrNull?.rawValue;
-    if (code == null || _busy || code == _last) return;
-    setState(() {
-      _busy = true;
-      _last = code;
-    });
+    if (code == null || _busy || DateTime.now().isBefore(_readyAt)) return;
+    setState(() => _busy = true);
     try {
-      final known = store.findByBarcode(code);
+      // Known barcode: just add its pack size — no questions.
+      final snap = store.snapshot();
+      final known = store.scanKnown(code);
       if (known != null) {
-        final snap = store.snapshot();
-        final it = store.addScanned(code: code, name: known.name, ar: known.ar);
+        final it = known.item;
         _added++;
-        toast('${emojiFor(it.name)} ${it.label} · ${pretty(it.qty, it.unit)}', undo: snap);
+        toast(
+          '${emojiFor(it.name)} ${it.label}  +${pretty(known.added, it.unit)}  →  ${pretty(it.qty, it.unit)}',
+          undo: snap,
+        );
       } else {
         final product = await FoodFacts.lookup(code);
         if (!mounted) return;
         await _confirm(code, product);
       }
     } finally {
+      // cooldown starts when this scan is finished (after the form, if any)
+      _readyAt = DateTime.now().add(_cooldown);
       if (mounted) setState(() => _busy = false);
-      // allow scanning the same product again after a moment
-      Future.delayed(const Duration(seconds: 2), () => _last = null);
     }
   }
 
@@ -105,8 +112,44 @@ class _ScanScreenState extends State<ScanScreen> {
                 ),
               ]),
               const SizedBox(height: 12),
-              BilingualNameField(fields: names, hint: tx('Name', 'الاسم'), autofocus: p?.name == null && p?.nameAr == null),
-              const SizedBox(height: 10),
+              BilingualNameField(
+                fields: names,
+                hint: tx('Name', 'الاسم'),
+                autofocus: p?.name == null && p?.nameAr == null,
+                onChanged: () => setLocal(() {}),
+              ),
+              // Same thing you already have? Tap it: this barcode joins that item.
+              Builder(builder: (_) {
+                final q = names.main.text.trim().toLowerCase();
+                final hits = q.length < 2
+                    ? const <PantryItem>[]
+                    : store.pantry.live
+                        .where((x) => !x.isLeftover && (x.label.toLowerCase().contains(q) || x.name.toLowerCase().contains(q)))
+                        .take(4)
+                        .toList();
+                if (hits.isEmpty) return const SizedBox(height: 4);
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final x in hits)
+                      ActionChip(
+                        backgroundColor: C.latte,
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        label: Text('🔗 ${x.label}', style: bold),
+                        onPressed: () => setLocal(() {
+                          names.main.text = x.label;
+                          if (x.unit.isNotEmpty) unit = x.unit;
+                        }),
+                      ),
+                  ]),
+                );
+              }),
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 6),
+                child: Text(tx('Pack size — added every time you scan it', 'حجم العبوة — بينضاف كل مرة بتمسحها'),
+                    style: const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
+              ),
               Row(children: [
                 SizedBox(
                   width: 100,

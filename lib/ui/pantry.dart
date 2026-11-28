@@ -7,8 +7,8 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'kit.dart';
+import 'adjust_sheet.dart';
 import 'item_avatar.dart';
-import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'sheets.dart';
 
@@ -25,6 +25,9 @@ class _PantryScreenState extends State<PantryScreen> {
   final _focus = FocusNode();
   String _q = '';
   String _cat = '';
+
+  /// Quick-edit view: −/+ on every row instead of the adjust button.
+  static bool _quickEdit = false;
 
   @override
   void dispose() {
@@ -88,12 +91,14 @@ class _PantryScreenState extends State<PantryScreen> {
               emoji: '🧺',
               subtitle: tx('${all.length} items', '${all.length} غرض'),
               actions: [
-                if (canScanReceipt)
-                  IconButton(
-                    tooltip: tx('Scan a receipt', 'امسح فاتورة'),
-                    onPressed: () => scanReceipt(context),
-                    icon: const Icon(Icons.receipt_long_rounded),
-                  ),
+                IconButton(
+                  tooltip: _quickEdit
+                      ? tx('Back to normal view', 'رجوع للعرض العادي')
+                      : tx('Quick edit (− / +)', 'تعديل سريع (− / +)'),
+                  onPressed: () => setState(() => _quickEdit = !_quickEdit),
+                  style: _quickEdit ? IconButton.styleFrom(backgroundColor: C.latte) : null,
+                  icon: Icon(Icons.exposure_rounded, color: _quickEdit ? C.brown : C.muted),
+                ),
                 if (canScan)
                   IconButton(
                     tooltip: tx('Scan a barcode', 'امسح باركود'),
@@ -198,16 +203,27 @@ class _PantryScreenState extends State<PantryScreen> {
                 ],
               ),
             ),
-            IconButton(
-              tooltip: tx('Less', 'أقل'),
-              onPressed: p.isOut ? null : () => store.bumpQty(p, -stepFor(p.unit)),
-              icon: const Icon(Icons.remove_rounded),
-            ),
-            IconButton(
-              tooltip: tx('More', 'أكثر'),
-              onPressed: () => store.bumpQty(p, stepFor(p.unit)),
-              icon: const Icon(Icons.add_rounded, color: C.brown),
-            ),
+            if (_quickEdit) ...[
+              IconButton(
+                tooltip: tx('Less', 'أقل'),
+                onPressed: p.isOut ? null : () => store.bumpQty(p, -stepFor(p.unit)),
+                icon: const Icon(Icons.remove_rounded),
+              ),
+              IconButton(
+                tooltip: tx('More', 'أكثر'),
+                onPressed: () => store.bumpQty(p, stepFor(p.unit)),
+                icon: const Icon(Icons.add_rounded, color: C.brown),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: IconButton.filledTonal(
+                  tooltip: tx('Adjust amount', 'عدّل الكمية'),
+                  style: IconButton.styleFrom(backgroundColor: C.latte, foregroundColor: C.brown),
+                  onPressed: () => showAdjust(context, p),
+                  icon: const Icon(Icons.tune_rounded),
+                ),
+              ),
           ]),
         ),
       ),

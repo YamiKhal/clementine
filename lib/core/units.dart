@@ -289,6 +289,19 @@ String fmtNum(double v) {
       .replaceFirst(RegExp(r'\.$'), '');
 }
 
+const _metric = {'g', 'kg', 'ml', 'l', 'lb', 'oz'};
+
+/// 0.5 -> "½", 1.25 -> "1¼", 0.3 -> "0.3"
+String fmtFraction(double v) {
+  final whole = v.floor();
+  final frac = v - whole;
+  const glyphs = [(0.25, '¼'), (0.5, '½'), (0.75, '¾'), (1 / 3, '⅓'), (2 / 3, '⅔')];
+  for (final (f, g) in glyphs) {
+    if ((frac - f).abs() < 0.01) return whole == 0 ? g : '$whole$g';
+  }
+  return fmtNum(v);
+}
+
 /// "1500 g" -> "1.5 kg" (or "1.5 كغ"), "3" -> "3".
 String pretty(double? q, String unit) {
   if (q == null) return '';
@@ -300,9 +313,11 @@ String pretty(double? q, String unit) {
     v /= 1000;
     u = 'l';
   }
-  if (u.isEmpty) return fmtNum(v);
-  if (u == 'serving' && !isAr) return '${fmtNum(v)} ${v == 1 ? 'serving' : 'servings'}';
-  return '${fmtNum(v)} ${unitShort(u)}';
+  // packs, pieces, cups…: "½ pack", "1¼ bottles" instead of 0.5 / 1.25
+  final n = _metric.contains(u) ? fmtNum(v) : fmtFraction(v);
+  if (u.isEmpty) return n;
+  if (u == 'serving' && !isAr) return '$n ${v == 1 ? 'serving' : 'servings'}';
+  return '$n ${unitShort(u)}';
 }
 
 /// Size of one tap on the pantry +/- buttons.

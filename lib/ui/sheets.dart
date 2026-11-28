@@ -27,7 +27,8 @@ Widget _sheetTitle(String text) => Padding(
 // Plan: pick a recipe for a day, or a day for a recipe. Two taps max.
 // ===========================================================================
 
-Future<void> showPlanSheet(BuildContext context, {DateTime? day, Recipe? recipe}) =>
+Future<void> showPlanSheet(BuildContext context,
+        {DateTime? day, Recipe? recipe}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -51,7 +52,8 @@ class _PlanSheetState extends State<_PlanSheet> {
   void _plan(DateTime day, {Recipe? r, String? title}) {
     store.addPlan(day, _slot, recipeId: r?.id, title: title);
     Navigator.pop(context);
-    toast('${r?.icon ?? '📝'} ${tx('Planned for', 'مخطط ليوم')} ${friendlyDay(day)}');
+    toast(
+        '${r?.icon ?? '📝'} ${tx('Planned for', 'مخطط ليوم')} ${friendlyDay(day)}');
   }
 
   @override
@@ -60,7 +62,8 @@ class _PlanSheetState extends State<_PlanSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -71,7 +74,8 @@ class _PlanSheetState extends State<_PlanSheet> {
             ChipRow([
               for (final s in store.mealSlots)
                 cuteChip('${slotEmoji[s]} ${slotLabel(s)}',
-                    selected: _slot == s, onTap: () => setState(() => _slot = s)),
+                    selected: _slot == s,
+                    onTap: () => setState(() => _slot = s)),
             ]),
             const SizedBox(height: 8),
             if (recipe != null) _days(recipe) else ..._recipes(),
@@ -95,7 +99,13 @@ class _PlanSheetState extends State<_PlanSheet> {
               backgroundColor: Colors.white,
               side: BorderSide.none,
               shape: const StadiumBorder(),
-              label: Text(i < 2 ? friendlyDay(addDays(today, i)) : friendlyDay(addDays(today, i)).split(' ').take(2).join(' '),
+              label: Text(
+                  i < 2
+                      ? friendlyDay(addDays(today, i))
+                      : friendlyDay(addDays(today, i))
+                          .split(' ')
+                          .take(2)
+                          .join(' '),
                   style: bold),
               onPressed: () => _plan(addDays(today, i), r: r),
             ),
@@ -103,7 +113,8 @@ class _PlanSheetState extends State<_PlanSheet> {
             backgroundColor: C.latte,
             side: BorderSide.none,
             shape: const StadiumBorder(),
-            avatar: const Icon(Icons.calendar_month_rounded, size: 18, color: C.brown),
+            avatar: const Icon(Icons.calendar_month_rounded,
+                size: 18, color: C.brown),
             label: Text(tx('Other day', 'يوم تاني'), style: bold),
             onPressed: () async {
               final d = await pickDay(context, addDays(today, 7));
@@ -117,7 +128,9 @@ class _PlanSheetState extends State<_PlanSheet> {
 
   List<Widget> _recipes() {
     final q = _q.trim().toLowerCase();
-    final list = store.recipes.live.where((r) => q.isEmpty || r.searchText.contains(q)).toList();
+    final list = store.recipes.live
+        .where((r) => q.isEmpty || r.searchText.contains(q))
+        .toList();
     final ready = {for (final r in list) r.id: store.canMake(r)};
     list.sort((a, b) {
       final ra = ready[a.id]! ? 0 : 1, rb = ready[b.id]! ? 0 : 1;
@@ -130,7 +143,10 @@ class _PlanSheetState extends State<_PlanSheet> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: TextField(
           onChanged: (v) => setState(() => _q = v),
-          decoration: deco(tx('Search, or type a note like "Leftovers"', 'ابحث أو اكتب ملاحظة مثل "بواقي"'), icon: Icons.search_rounded),
+          decoration: deco(
+              tx('Search, or type a note like "Leftovers"',
+                  'ابحث أو اكتب ملاحظة مثل "بواقي"'),
+              icon: Icons.search_rounded),
         ),
       ),
       const SizedBox(height: 8),
@@ -159,8 +175,11 @@ class _PlanSheetState extends State<_PlanSheet> {
             if (list.isEmpty && q.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(tx('No recipes yet — type a note above, or add recipes in the Recipes tab.', 'ما في وصفات بعد — اكتب ملاحظة فوق، أو أضف وصفات من تبويب الوصفات.'),
-                    textAlign: TextAlign.center, style: mutedStyle),
+                child: Text(
+                    tx('No recipes yet — type a note above, or add recipes in the Recipes tab.',
+                        'ما في وصفات بعد — اكتب ملاحظة فوق، أو أضف وصفات من تبويب الوصفات.'),
+                    textAlign: TextAlign.center,
+                    style: mutedStyle),
               ),
           ],
         ),
@@ -173,7 +192,8 @@ class _PlanSheetState extends State<_PlanSheet> {
 // Cook: confirm, preview what leaves the pantry, done.
 // ===========================================================================
 
-Future<void> showCookSheet(BuildContext context, Recipe r, {PlanEntry? entry}) =>
+Future<void> showCookSheet(BuildContext context, Recipe r,
+        {PlanEntry? entry}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -201,7 +221,8 @@ class _CookSheetState extends State<_CookSheet> {
     final r = widget.recipe;
     final lines = store.cookPreview(r, _servings / max(1, r.servings));
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -210,7 +231,10 @@ class _CookSheetState extends State<_CookSheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(children: [
-              Expanded(child: Text(tx('Comes out of the pantry', 'رح ينخصم من المؤونة'), style: mutedStyle)),
+              Expanded(
+                  child: Text(
+                      tx('Comes out of the pantry', 'رح ينخصم من المؤونة'),
+                      style: mutedStyle)),
               CountStepper(
                 value: _servings,
                 suffix: ' 🍽',
@@ -262,7 +286,8 @@ class _CookSheetState extends State<_CookSheet> {
                 store.cook(r, lines, entry: widget.entry, servings: _servings);
                 if (_left > 0) store.addLeftovers(r, _left);
                 Navigator.pop(context);
-                toast(tx('Yum! Pantry updated 🧺', 'صحتين! المؤونة تحدثت 🧺'), undo: snap);
+                toast(tx('Yum! Pantry updated 🧺', 'صحتين! المؤونة تحدثت 🧺'),
+                    undo: snap);
               },
               child: Text(tx('Yes, we made it!', 'إيه، طبخناها!')),
             ),
@@ -280,7 +305,11 @@ class _CookSheetState extends State<_CookSheet> {
       trailing = Text(tx('not in pantry', 'مش موجود'),
           style: const TextStyle(color: C.blush, fontWeight: FontWeight.w700));
     } else if (take == null) {
-      trailing = Text(l.need == null ? tx('to taste', 'حسب الرغبة') : tx('check amount', 'تأكد من الكمية'), style: mutedStyle);
+      trailing = Text(
+          l.need == null
+              ? tx('to taste', 'حسب الرغبة')
+              : tx('check amount', 'تأكد من الكمية'),
+          style: mutedStyle);
     } else {
       trailing = Text.rich(TextSpan(children: [
         TextSpan(text: '−${pretty(take, item!.unit)}', style: bold),
@@ -338,10 +367,15 @@ Future<void> showMealMenu(BuildContext context, PlanEntry e) =>
                       showCookSheet(context, r, entry: e);
                     }
                   }),
-                if (e.status == 'planned') tile('😴', tx('Skip', 'تخطي'), () => store.setStatus(e, 'skipped')),
+                if (e.status == 'planned')
+                  tile('😴', tx('Skip', 'تخطي'),
+                      () => store.setStatus(e, 'skipped')),
                 if (e.status != 'planned')
-                  tile('↩️', tx('Back to planned', 'رجّعها للخطة'), () => store.setStatus(e, 'planned')),
-                tile(isAr ? '⬅️' : '➡️', tx('Move to next day', 'انقلها لليوم التالي'),
+                  tile('↩️', tx('Back to planned', 'رجّعها للخطة'),
+                      () => store.setStatus(e, 'planned')),
+                tile(
+                    isAr ? '⬅️' : '➡️',
+                    tx('Move to next day', 'انقلها لليوم التالي'),
                     () => store.movePlan(e, addDays(parseDay(e.date), 1))),
                 tile('📅', tx('Move to…', 'انقلها إلى…'), () async {
                   final d = await pickDay(context, parseDay(e.date));
@@ -350,7 +384,8 @@ Future<void> showMealMenu(BuildContext context, PlanEntry e) =>
                 tile('🗑️', tx('Remove', 'احذف'), () {
                   final snap = store.snapshot();
                   store.removePlan(e);
-                  toast('${tx('Removed', 'انحذف')} ${store.mealName(e)}', undo: snap);
+                  toast('${tx('Removed', 'انحذف')} ${store.mealName(e)}',
+                      undo: snap);
                 }),
               ],
             ),
@@ -383,9 +418,12 @@ class _PantryEditorState extends State<_PantryEditor> {
   late final PantryItem p = widget.item?.copy() ?? PantryItem(name: '', qty: 1);
   late final _names = NameFields.of(p.name, p.ar);
   late final _qty = TextEditingController(text: fmtNum(p.qty));
-  late final _low = TextEditingController(text: p.lowAt == null ? '' : fmtNum(p.lowAt!));
-  late final _target = TextEditingController(text: p.target == null ? '' : fmtNum(p.target!));
-  late final _portion = TextEditingController(text: p.portion == null ? '' : fmtNum(p.portion!));
+  late final _low =
+      TextEditingController(text: p.lowAt == null ? '' : fmtNum(p.lowAt!));
+  late final _target =
+      TextEditingController(text: p.target == null ? '' : fmtNum(p.target!));
+  late final _portion =
+      TextEditingController(text: p.portion == null ? '' : fmtNum(p.portion!));
 
   @override
   void dispose() {
@@ -403,7 +441,8 @@ class _PantryEditorState extends State<_PantryEditor> {
       toast(tx('Needs a name 🙂', 'بدها اسم 🙂'));
       return;
     }
-    if (widget.item == null && p.category == 'Pantry') p.category = guessCategory(n.name);
+    if (widget.item == null && p.category == 'Pantry')
+      p.category = guessCategory(n.name);
     p
       ..name = n.name
       ..ar = n.ar
@@ -411,7 +450,8 @@ class _PantryEditorState extends State<_PantryEditor> {
       ..lowAt = p.essential ? parseNum(_low.text) : null
       ..target = p.essential ? parseNum(_target.text) : null
       ..portion = p.everyday ? parseNum(_portion.text) : null;
-    if (n.teach && p.ar != null && !isArabic(p.name)) store.learnWord(p.name, p.ar!);
+    if (n.teach && p.ar != null && !isArabic(p.name))
+      store.learnWord(p.name, p.ar!);
     // Same name as another item? Then it's the same thing: join them
     // (e.g. two ketchup brands both called "Ketchup").
     final other = store.findPantry(p.name, p.ar);
@@ -431,6 +471,88 @@ class _PantryEditorState extends State<_PantryEditor> {
   }
 
   bool _productsOpen = false;
+
+  /// Edit what's recorded for one linked product (name on the package, pack size).
+  Future<void> _editProduct(ProductRef ref) async {
+    final name = TextEditingController(text: ref.name);
+    final qty =
+        TextEditingController(text: ref.qty == null ? '' : fmtNum(ref.qty!));
+    var unit = ref.unit.isEmpty ? p.unit : ref.unit;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: C.cream,
+          title: Text(tx('Linked product', 'منتج مرتبط'),
+              style: const TextStyle(fontWeight: FontWeight.w900)),
+          content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (ref.code != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(children: [
+                      const Icon(Icons.qr_code_2_rounded,
+                          color: C.muted, size: 20),
+                      const SizedBox(width: 8),
+                      SelectableText(ref.code!,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, letterSpacing: 1)),
+                    ]),
+                  ),
+                Text(tx('Original name', 'الاسم الأصلي'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, color: C.muted)),
+                const SizedBox(height: 6),
+                TextField(
+                    controller: name,
+                    decoration:
+                        deco(tx('Name on the package', 'الاسم على العبوة'))),
+                const SizedBox(height: 14),
+                Text(
+                    tx('Pack size (added per scan)',
+                        'حجم العبوة (بينضاف مع كل مسح)'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, color: C.muted)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  SizedBox(
+                    width: 100,
+                    child: TextField(
+                      controller: qty,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: deco('—'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  UnitPicker(
+                      unit: unit, onChanged: (u) => setLocal(() => unit = u)),
+                ]),
+              ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tx('Cancel', 'إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tx('Save', 'حفظ'))),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      setState(() {
+        ref
+          ..name = name.text.trim()
+          ..qty = parseNum(qty.text)
+          ..unit = unit;
+      });
+    }
+    name.dispose();
+    qty.dispose();
+  }
 
   /// Hidden-by-default list of store products (barcodes / original names)
   /// that count as this item.
@@ -452,8 +574,10 @@ class _PantryEditorState extends State<_PantryEditor> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    tx('Products linked (${list.length})', 'منتجات مرتبطة (${list.length})'),
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: C.muted),
+                    tx('Products linked (${list.length})',
+                        'منتجات مرتبطة (${list.length})'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: C.muted),
                   ),
                 ),
                 AnimatedRotation(
@@ -471,37 +595,65 @@ class _PantryEditorState extends State<_PantryEditor> {
                 ? const SizedBox(width: double.infinity)
                 : Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 6, 10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      if (list.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            tx('Scan a barcode or a receipt and the products show up here.',
-                                'امسح باركود أو فاتورة وبتظهر المنتجات هون.'),
-                            style: const TextStyle(color: C.muted, fontSize: 12.5),
-                          ),
-                        ),
-                      for (final ref in list)
-                        Row(children: [
-                          Icon(ref.code != null ? Icons.qr_code_2_rounded : Icons.receipt_long_rounded,
-                              size: 18, color: C.tan),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(ref.name.isEmpty ? tx('(no name)', '(بدون اسم)') : ref.name,
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                              if (ref.code != null)
-                                Text(ref.code!, style: const TextStyle(color: C.muted, fontSize: 11.5)),
-                            ]),
-                          ),
-                          IconButton(
-                            tooltip: tx('Unlink', 'فك الربط'),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => setState(() => list.remove(ref)),
-                            icon: const Icon(Icons.link_off_rounded, size: 18, color: C.muted),
-                          ),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (list.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                tx('Scan a barcode and the product shows up here.',
+                                    'امسح باركود وبيظهر المنتج هون.'),
+                                style: const TextStyle(
+                                    color: C.muted, fontSize: 12.5),
+                              ),
+                            ),
+                          for (final ref in list)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _editProduct(ref),
+                              child: Row(children: [
+                                Icon(
+                                    ref.code != null
+                                        ? Icons.qr_code_2_rounded
+                                        : Icons.inventory_2_outlined,
+                                    size: 18,
+                                    color: C.tan),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                            ref.name.isEmpty
+                                                ? tx('(no name)', '(بدون اسم)')
+                                                : ref.name,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13)),
+                                        Text(
+                                          [
+                                            if (ref.qty != null)
+                                              '${tx('pack', 'عبوة')} ${pretty(ref.qty, ref.unit)}',
+                                            if (ref.code != null) ref.code!,
+                                          ].join('  ·  '),
+                                          style: const TextStyle(
+                                              color: C.muted, fontSize: 11.5),
+                                        ),
+                                      ]),
+                                ),
+                                IconButton(
+                                  tooltip: tx('Unlink', 'فك الربط'),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () =>
+                                      setState(() => list.remove(ref)),
+                                  icon: const Icon(Icons.link_off_rounded,
+                                      size: 18, color: C.muted),
+                                ),
+                              ]),
+                            ),
                         ]),
-                    ]),
                   ),
           ),
         ]),
@@ -511,10 +663,13 @@ class _PantryEditorState extends State<_PantryEditor> {
 
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(t, style: const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
+        child: Text(t,
+            style:
+                const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
       );
 
-  Widget _toggle(String emoji, String title, String sub, bool value, ValueChanged<bool> onChanged) =>
+  Widget _toggle(String emoji, String title, String sub, bool value,
+          ValueChanged<bool> onChanged) =>
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Material(
@@ -524,7 +679,8 @@ class _PantryEditorState extends State<_PantryEditor> {
             value: value,
             onChanged: onChanged,
             dense: true,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
             secondary: Text(emoji, style: const TextStyle(fontSize: 20)),
             title: Text(title, style: bold),
             subtitle: Text(sub, style: const TextStyle(fontSize: 12)),
@@ -536,7 +692,8 @@ class _PantryEditorState extends State<_PantryEditor> {
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
         child: open
-            ? Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: child)
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: child)
             : const SizedBox(width: double.infinity),
       );
 
@@ -559,6 +716,16 @@ class _PantryEditorState extends State<_PantryEditor> {
                     setState(() => p
                       ..icon = pic.icon
                       ..photo = pic.photo);
+                    // existing item: keep the new picture even if the form isn't saved
+                    final stored = widget.item == null
+                        ? null
+                        : store.pantry.get(widget.item!.id);
+                    if (stored != null) {
+                      stored
+                        ..icon = pic.icon
+                        ..photo = pic.photo;
+                      store.savePantry(stored);
+                    }
                   }
                 },
                 child: Stack(clipBehavior: Clip.none, children: [
@@ -590,70 +757,91 @@ class _PantryEditorState extends State<_PantryEditor> {
             Row(children: [
               SizedBox(
                 width: 110,
-                child: TextField(controller: _qty, keyboardType: numKb, decoration: deco('0')),
+                child: TextField(
+                    controller: _qty,
+                    keyboardType: numKb,
+                    decoration: deco('0')),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Align(alignment: AlignmentDirectional.centerStart, child: UnitPicker(unit: p.unit, onChanged: (u) => setState(() => p.unit = u))),
+                child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: UnitPicker(
+                        unit: p.unit,
+                        onChanged: (u) => setState(() => p.unit = u))),
               ),
             ]),
             _label(tx('Where', 'وين')),
             Wrap(children: [
               for (final c in categories)
                 cuteChip('${categoryEmoji[c]} ${categoryLabel(c)}',
-                    selected: p.category == c, onTap: () => setState(() => p.category = c)),
+                    selected: p.category == c,
+                    onTap: () => setState(() => p.category = c)),
             ]),
             const SizedBox(height: 14),
             _toggle(
               '⭐',
               tx('Always keep stocked', 'لازم يكون دايماً موجود'),
-              tx('Goes on the shopping list when it runs low', 'بينضاف لقائمة التسوق لما يقرب يخلص'),
+              tx('Goes on the shopping list when it runs low',
+                  'بينضاف لقائمة التسوق لما يقرب يخلص'),
               p.essential,
               (v) => setState(() => p.essential = v),
             ),
-            _drawer(p.essential, Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _low,
-                  keyboardType: numKb,
-                  decoration: deco(tx('Restock at', 'جيب لما يوصل')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _target,
-                  keyboardType: numKb,
-                  decoration: deco(tx('Buy up to', 'اشتري لحد')),
-                ),
-              ),
-            ])),
+            _drawer(
+                p.essential,
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _low,
+                      keyboardType: numKb,
+                      decoration: deco(tx('Restock at', 'جيب لما يوصل')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _target,
+                      keyboardType: numKb,
+                      decoration: deco(tx('Buy up to', 'اشتري لحد')),
+                    ),
+                  ),
+                ])),
             _toggle(
               '🍽️',
               tx('On the table', 'عالسفرة'),
-              tx('Everyday item: one tap on Today uses a portion', 'غرض يومي: كبسة وحدة بصفحة اليوم بتخصم حصة'),
+              tx('Everyday item: one tap on Today uses a portion',
+                  'غرض يومي: كبسة وحدة بصفحة اليوم بتخصم حصة'),
               p.everyday,
               (v) => setState(() => p.everyday = v),
             ),
-            _drawer(p.everyday, TextField(
-              controller: _portion,
-              keyboardType: numKb,
-              decoration: deco(
-                '${tx('Portion per tap', 'كمية كل كبسة')} · ${pretty(store.portionOf(p), p.unit)}',
-              ),
-            )),
+            _drawer(
+                p.everyday,
+                TextField(
+                  controller: _portion,
+                  keyboardType: numKb,
+                  decoration: deco(
+                    '${tx('Portion per tap', 'كمية كل كبسة')} · ${pretty(store.portionOf(p), p.unit)}',
+                  ),
+                )),
             _label(tx('Best before', 'تاريخ الانتهاء')),
             Row(children: [
               ActionChip(
                 backgroundColor: Colors.white,
                 side: BorderSide.none,
                 shape: const StadiumBorder(),
-                avatar: const Icon(Icons.event_rounded, size: 18, color: C.brown),
-                label: Text(p.expires == null ? tx('No date', 'بدون تاريخ') : friendlyDay(parseDay(p.expires!)),
+                avatar:
+                    const Icon(Icons.event_rounded, size: 18, color: C.brown),
+                label: Text(
+                    p.expires == null
+                        ? tx('No date', 'بدون تاريخ')
+                        : friendlyDay(parseDay(p.expires!)),
                     style: bold),
                 onPressed: () async {
                   final d = await pickDay(
-                      context, p.expires == null ? addDays(DateTime.now(), 7) : parseDay(p.expires!));
+                      context,
+                      p.expires == null
+                          ? addDays(DateTime.now(), 7)
+                          : parseDay(p.expires!));
                   if (d != null) setState(() => p.expires = dayKey(d));
                 },
               ),
@@ -673,7 +861,8 @@ class _PantryEditorState extends State<_PantryEditor> {
                     final snap = store.snapshot();
                     store.removePantry(widget.item!);
                     Navigator.pop(context);
-                    toast('${tx('Removed', 'انحذف')} ${widget.item!.label}', undo: snap);
+                    toast('${tx('Removed', 'انحذف')} ${widget.item!.label}',
+                        undo: snap);
                   },
                   icon: const Icon(Icons.delete_outline_rounded),
                   label: Text(tx('Remove', 'احذف')),
@@ -696,13 +885,16 @@ Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
   final item = store.findPantry(l.name, l.ar);
   var unit = l.qty != null ? l.unit : (item?.unit ?? l.unit);
   final ctrl = TextEditingController(
-      text: l.qty != null ? fmtNum(l.qty!) : fmtNum(item?.lastBuy ?? defaultBuy(unit)));
+      text: l.qty != null
+          ? fmtNum(l.qty!)
+          : fmtNum(item?.lastBuy ?? defaultBuy(unit)));
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setLocal) => AlertDialog(
         backgroundColor: C.cream,
-        title: Text('${emojiFor(l.name)} ${l.label}', style: const TextStyle(fontWeight: FontWeight.w900)),
+        title: Text('${emojiFor(l.name)} ${l.label}',
+            style: const TextStyle(fontWeight: FontWeight.w900)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,7 +902,8 @@ Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
             TextField(
               controller: ctrl,
               autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               decoration: deco(tx('How much did you get?', 'قديش جبت؟')),
               onSubmitted: (_) => Navigator.pop(ctx, true),
             ),
@@ -719,8 +912,12 @@ Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tx('Cancel', 'إلغاء'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tx('Into pantry', 'عالمؤونة'))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tx('Cancel', 'إلغاء'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tx('Into pantry', 'عالمؤونة'))),
         ],
       ),
     ),
@@ -730,6 +927,9 @@ Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
   if (ok != true || amount == null) return;
   final snap = store.snapshot();
   final it = store.buy(l, amount: amount, unit: unit);
-  toast(it == null ? '${tx('Ticked off', 'تم')} ${l.label}' : '${tx('In the pantry', 'بالمؤونة')}: ${it.label} · ${pretty(it.qty, it.unit)}',
+  toast(
+      it == null
+          ? '${tx('Ticked off', 'تم')} ${l.label}'
+          : '${tx('In the pantry', 'بالمؤونة')}: ${it.label} · ${pretty(it.qty, it.unit)}',
       undo: snap);
 }

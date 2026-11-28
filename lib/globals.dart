@@ -8,7 +8,6 @@ import 'services/desktop.dart';
 import 'theme.dart';
 import 'ui/recipe_detail.dart';
 import 'ui/import_recipe.dart';
-import 'ui/receipt_screen.dart';
 import 'ui/scan_screen.dart';
 import 'ui/shopping_mode.dart';
 import 'ui/update_sheet.dart';
@@ -90,9 +89,6 @@ void handleAction(String action) {
     case 'scan':
       tabIndex.value = 3;
       if (ctx != null && canScan) openScanner(ctx);
-    case 'receipt':
-      tabIndex.value = 3;
-      if (ctx != null && canScanReceipt) scanReceipt(ctx);
     case 'voice':
       tabIndex.value = 0;
       if (ctx != null) showVoiceAdd(ctx);

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/emoji.dart';
 import '../globals.dart';
@@ -67,7 +68,7 @@ Future<({String? icon, String? photo})?> pickItemPicture(BuildContext context, P
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () async {
-                      final x = await _pick(ctx);
+                      final x = await _pick(ctx, 'pantry:${p.id}');
                       if (x == null || !ctx.mounted) return;
                       final path = await store.addPhoto(x);
                       if (ctx.mounted) Navigator.pop(ctx, (icon: null, photo: path));
@@ -112,7 +113,7 @@ Future<({String? icon, String? photo})?> pickItemPicture(BuildContext context, P
       ),
     );
 
-Future<XFile?> _pick(BuildContext context) async {
+Future<XFile?> _pick(BuildContext context, String owner) async {
   final picker = ImagePicker();
   if (!Platform.isAndroid) return picker.pickImage(source: ImageSource.gallery, maxWidth: 800, imageQuality: 80);
   final src = await showModalBottomSheet<ImageSource>(
@@ -133,5 +134,49 @@ Future<XFile?> _pick(BuildContext context) async {
     ),
   );
   if (src == null) return null;
-  return picker.pickImage(source: src, maxWidth: 800, imageQuality: 80);
+  return pickWithRecovery(src, owner, maxWidth: 800);
+}
+
+/// Android may close Clementine while the camera app is open (low memory).
+/// We note who the photo is for, so [recoverLostPhoto] can attach it after
+/// the restart instead of losing it.
+Future<XFile?> pickWithRecovery(ImageSource src, String owner, {double maxWidth = 1600}) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (src == ImageSource.camera) await prefs.setString('pendingPhoto', owner);
+  try {
+    return await ImagePicker().pickImage(source: src, maxWidth: maxWidth, imageQuality: 82);
+  } finally {
+    await prefs.remove('pendingPhoto');
+  }
+}
+
+/// Called at start-up (Android): finishes a photo that was taken while the
+/// app had been closed in the background.
+Future<void> recoverLostPhoto() async {
+  if (!Platform.isAndroid) return;
+  try {
+    final lost = await ImagePicker().retrieveLostData();
+    final prefs = await SharedPreferences.getInstance();
+    final owner = prefs.getString('pendingPhoto');
+    await prefs.remove('pendingPhoto');
+    final file = lost.file;
+    if (lost.isEmpty || file == null || owner == null) return;
+    final path = await store.addPhoto(file);
+    final (kind, id) = (owner.split(':').first, owner.split(':').last);
+    if (kind == 'pantry') {
+      final item = store.pantry.get(id);
+      if (item == null) return;
+      item
+        ..photo = path
+        ..icon = null;
+      store.savePantry(item);
+      toast('📸 ${tx('Photo added to', 'انضافت الصورة لـ')} ${item.label}');
+    } else if (kind == 'recipe') {
+      final r = store.recipe(id);
+      if (r == null) return;
+      r.photos.add(path);
+      store.saveRecipe(r);
+      toast('📸 ${tx('Photo added to', 'انضافت الصورة لـ')} ${r.label}');
+    }
+  } catch (_) {}
 }

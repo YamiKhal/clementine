@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:clementine/globals.dart';
+import 'package:clementine/core/units.dart';
 import 'package:clementine/models.dart';
-import 'package:clementine/services/receipt.dart';
+import 'package:clementine/ui/adjust_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -24,68 +25,45 @@ void main() {
     await store.init();
   });
 
-  test('two brands named "Ketchup" share one pantry item', () {
-    final a = store.addScanned(code: '4000000000001', name: 'Ketchup', original: 'Heinz Tomato Ketchup 500ml');
-    final b = store.addScanned(code: '4000000000002', name: 'Ketchup', original: 'Kania Ketchup 750ml');
-    expect(identical(a, b), isTrue);
-    expect(a.barcodes, ['4000000000001', '4000000000002']);
-    expect(a.products.map((p) => p.name), ['Heinz Tomato Ketchup 500ml', 'Kania Ketchup 750ml']);
-    // known barcode: straight into the same item
-    final before = a.qty;
-    store.addScanned(code: '4000000000002', name: 'whatever');
-    expect(store.findByBarcode('4000000000002')!.qty, greaterThan(before));
+  test('two ketchup bottles: first scan asks once, later scans add the pack size', () {
+    // first scans (the form) — big and small bottle, both named Ketchup
+    final k = store.addScanned(code: '4000000000001', name: 'Ketchup', original: 'Heinz Ketchup 400 g', qty: 400, unit: 'g');
+    store.addScanned(code: '4000000000002', name: 'Ketchup', original: 'Kania Ketchup 200 g', qty: 200, unit: 'g');
     expect(store.pantry.live.where((p) => p.name == 'Ketchup').length, 1);
+    expect([k.qty, k.unit], [600, 'g']);
+    expect(k.products.map((p) => [p.name, p.qty]).toList(), [
+      ['Heinz Ketchup 400 g', 400],
+      ['Kania Ketchup 200 g', 200],
+    ]);
+    // later scans: no form, just + pack size
+    final again = store.scanKnown('4000000000002')!;
+    expect([again.added, k.qty], [200, 800]);
+    store.scanKnown('4000000000001');
+    expect(k.qty, 1200);
+    // unknown barcode -> null (shows the form)
+    expect(store.scanKnown('5999999999999'), isNull);
+  });
+
+  test('UPC-A (12 digits) and its EAN-13 form are the same barcode', () {
+    final it = store.addScanned(code: '012345678905', name: 'Peanut butter', qty: 1, unit: 'jar');
+    expect(identical(store.findByBarcode('0012345678905'), it), isTrue);
+    expect(store.scanKnown('0012345678905')!.added, 1);
+    expect(it.qty, 2);
   });
 
   test('renaming into an existing item merges amounts and products', () {
-    final butter = store.addScanned(code: '111', name: 'Butter', original: 'Kerrygold', qty: 250, unit: 'g');
-    final other = store.addScanned(code: '222', name: 'Irish butter', original: 'Lurpak', qty: 0.25, unit: 'kg');
+    final butter = store.addScanned(code: '1111111111111', name: 'Butter', original: 'Kerrygold', qty: 250, unit: 'g');
+    final other = store.addScanned(code: '2222222222222', name: 'Irish butter', original: 'Lurpak', qty: 0.25, unit: 'kg');
     store.mergeInto(other, butter);
     expect(store.pantry.get(other.id), isNull);
     expect(butter.qty, 500);
-    expect(butter.barcodes, containsAll(['111', '222']));
+    expect(butter.barcodes, containsAll(['1111111111111', '2222222222222']));
   });
 
   test('old items with plain barcodes still load', () {
-    final p = PantryItem.fromJson({'id': 'old', 'name': 'Milk', 'qty': 1, 'barcodes': ['999']});
-    expect(p.barcodes, ['999']);
-    expect(PantryItem.fromJson(p.toJson()).barcodes, ['999']);
-  });
-
-  test('receipt rows: price lines, quantities, totals skipped', () {
-    final rows = ReceiptParser.rows([
-      OcrLine('TOMATEN KETCHUP 500ML', const Rect.fromLTRB(10, 100, 300, 120)),
-      OcrLine('1,99 A', const Rect.fromLTRB(400, 102, 460, 121)),
-      OcrLine('BIO VOLLMILCH 3,8%', const Rect.fromLTRB(10, 130, 300, 150)),
-      OcrLine('1,29 A', const Rect.fromLTRB(400, 131, 460, 150)),
-      OcrLine('2 x 1,29', const Rect.fromLTRB(30, 160, 200, 180)),
-      OcrLine('SUMME EUR', const Rect.fromLTRB(10, 200, 200, 220)),
-      OcrLine('4,57', const Rect.fromLTRB(400, 201, 460, 220)),
-    ]);
-    expect(rows.first, 'TOMATEN KETCHUP 500ML  1,99 A');
-    final items = ReceiptParser.parse(rows);
-    expect(items.map((i) => [i.name, i.count]).toList(), [
-      ['TOMATEN KETCHUP 500ML', 1],
-      ['BIO VOLLMILCH 3,8%', 2],
-    ]);
-    expect(ReceiptParser.cleanName('TOMATEN KETCHUP 500ML'), 'Tomaten ketchup');
-  });
-
-  test('receipt names are learned and matched next time', () {
-    final ketchup = store.findPantry('ketchup')!;
-    // contains the item's own name -> matched even before learning
-    expect(identical(store.matchProduct('TOMATEN KETCHUP 500ML'), ketchup), isTrue);
-    // a receipt abbreviation is unknown until assigned once
-    expect(store.matchProduct('HNZ TOM.SAUCE 500ML'), isNull);
-    final q = ketchup.qty;
-    store.addFromReceipt(receiptName: 'HNZ TOM.SAUCE 500ML', item: ketchup);
-    expect(ketchup.qty, greaterThan(q));
-    expect(identical(store.matchProduct('HNZ TOM.SAUCE 500 ML'), ketchup), isTrue);
-    // product metadata remembers the receipt name
-    expect(ketchup.products.any((p) => p.name == 'HNZ TOM.SAUCE 500ML'), isTrue);
-    // a name containing an item's own name matches too
-    store.savePantry(PantryItem(name: 'Rice', qty: 0, unit: 'kg'));
-    expect(store.matchProduct('BASMATI RICE 1KG')?.name, 'Rice');
+    final p = PantryItem.fromJson({'id': 'old', 'name': 'Milk', 'qty': 1, 'barcodes': ['4000000000999']});
+    expect(p.barcodes, ['4000000000999']);
+    expect(PantryItem.fromJson(p.toJson()).barcodes, ['4000000000999']);
   });
 
   testWidgets('undo toast disappears by itself', (tester) async {
@@ -100,5 +78,37 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text('Added flour'), findsNothing);
+  });
+
+  test('packs show as friendly fractions', () {
+    expect(pretty(0.5, 'pack'), '½ pack');
+    expect(pretty(1.25, ''), '1¼');
+    expect(pretty(0.75, 'bottle'), '¾ bottle');
+    expect(pretty(0.5, 'kg'), '0.5 kg'); // metric stays decimal
+  });
+
+  testWidgets('adjust window: ½ halves what you had', (tester) async {
+    final chilies = PantryItem(name: 'Green chilies', qty: 1, unit: 'pack');
+    store.savePantry(chilies);
+    await tester.pumpWidget(MaterialApp(
+      scaffoldMessengerKey: messengerKey,
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: TextButton(onPressed: () => showAdjust(ctx, chilies), child: const Text('open')),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('½'));
+    await tester.pump();
+    expect(chilies.qty, 0.5);
+    await tester.tap(find.text('¼'));
+    await tester.pump();
+    expect(chilies.qty, 0.25);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¼ pack'), findsWidgets); // undo toast
+    await tester.pump(const Duration(seconds: 6)); // let the store's sync/save timers run
   });
 }
