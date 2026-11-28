@@ -116,12 +116,16 @@ class PantryItem extends Entity {
     this.target,
     this.icon,
     this.photo,
+    List<ProductRef>? products,
     List<String>? barcodes,
     this.everyday = false,
     this.portion,
     this.leftoverOf,
   })  : essential = essential ?? (lowAt != null),
-        barcodes = barcodes ?? [];
+        products = [
+          ...?products,
+          for (final c in barcodes ?? const <String>[]) ProductRef(code: c),
+        ];
 
   String name;
 
@@ -156,8 +160,12 @@ class PantryItem extends Entity {
   /// Own photo (repo path, like recipe photos).
   String? photo;
 
-  /// Product barcodes (EAN/UPC) — scanning again adds to this item.
-  List<String> barcodes;
+  /// Store products that count as this item ("metadata"): each with its
+  /// barcode and/or original name (from the package or a receipt). Two
+  /// ketchup brands can both point at one "Ketchup" item.
+  List<ProductRef> products;
+
+  List<String> get barcodes => [for (final p in products) if (p.code != null) p.code!];
 
   /// "On the table" item (yogurt, za'atar, cheese…): one tap on Today
   /// takes a [portion] out.
@@ -193,7 +201,11 @@ class PantryItem extends Entity {
         target: _d(j['target']),
         icon: j['icon'] as String?,
         photo: j['photo'] as String?,
-        barcodes: _strs(j['barcodes']),
+        products: [
+          if (j['products'] is List)
+            for (final m in (j['products'] as List).whereType<Map>()) ProductRef.fromJson(Map<String, dynamic>.from(m)),
+        ],
+        barcodes: j['products'] is List ? const [] : _strs(j['barcodes']),
         everyday: j['everyday'] == true,
         portion: _d(j['portion']),
         leftoverOf: j['leftoverOf'] as String?,
@@ -214,13 +226,32 @@ class PantryItem extends Entity {
         if (target != null) 'target': target,
         if (icon != null) 'icon': icon,
         if (photo != null) 'photo': photo,
-        if (barcodes.isNotEmpty) 'barcodes': barcodes,
+        if (products.isNotEmpty) 'products': [for (final p in products) p.toJson()],
         if (everyday) 'everyday': true,
         if (portion != null) 'portion': portion,
         if (leftoverOf != null) 'leftoverOf': leftoverOf,
       };
 
   PantryItem copy() => PantryItem.fromJson(toJson());
+}
+
+/// One store product linked to a pantry item.
+class ProductRef {
+  ProductRef({this.code, this.name = ''});
+
+  /// Barcode (EAN/UPC), if known.
+  String? code;
+
+  /// Original name as printed on the package or receipt.
+  String name;
+
+  factory ProductRef.fromJson(Map<String, dynamic> j) =>
+      ProductRef(code: j['code'] as String?, name: j['name'] as String? ?? '');
+
+  Map<String, dynamic> toJson() => {
+        if (code != null) 'code': code,
+        if (name.isNotEmpty) 'name': name,
+      };
 }
 
 class Ingredient {

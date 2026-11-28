@@ -48,7 +48,8 @@ Remove-Item dist\clementine-* -ErrorAction SilentlyContinue
 
 if (-not $WindowsOnly) {
   Write-Host '==> Android' -ForegroundColor Cyan
-  flutter build apk --release; if ($LASTEXITCODE) { throw 'apk build failed' }
+  # phone CPUs only (x86 = emulators) - keeps the APK ~20 MB smaller
+  flutter build apk --release --target-platform android-arm,android-arm64; if ($LASTEXITCODE) { throw 'apk build failed' }
   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\clementine-android.apk
 }
 

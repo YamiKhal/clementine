@@ -990,15 +990,20 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Adds a scanned product (or more of it). [photo] is a repo path.
+  /// [original] = the product's name on the package (kept as metadata).
+  /// Naming it like an existing item (e.g. "Ketchup") attaches this barcode
+  /// to that item instead of creating a new one.
   PantryItem addScanned({
     required String code,
     required String name,
     String? ar,
+    String? original,
     double? qty,
     String unit = '',
     String? photo,
   }) {
     var item = findByBarcode(code) ?? findPantry(name, ar);
+    final ref = ProductRef(code: code, name: original ?? '');
     if (item == null) {
       item = PantryItem(
         name: name,
@@ -1007,17 +1012,140 @@ class AppStore extends ChangeNotifier {
         unit: unit,
         category: guessCategory(name),
         photo: photo,
-        barcodes: [code],
+        products: [ref],
       );
     } else {
       final add = qty == null ? (item.lastBuy ?? stepFor(item.unit)) : (convert(qty, unit, item.unit) ?? qty);
       item.qty = _r(item.qty + add);
-      if (!item.barcodes.contains(code)) item.barcodes.add(code);
+      _attach(item, ref);
       item.photo ??= photo;
       if (qty != null) item.lastBuy = convert(qty, unit, item.unit) ?? qty;
     }
     _put(pantry, item);
     return item;
+  }
+
+  /// Adds [ref] to [item] unless it's already there (same barcode or name).
+  void _attach(PantryItem item, ProductRef ref) {
+    final key = productKey(ref.name);
+    for (final p in item.products) {
+      final sameCode = ref.code != null && p.code == ref.code;
+      final sameName = ref.code == null && key.isNotEmpty && productKey(p.name) == key;
+      if (sameCode || sameName) {
+        if (p.name.isEmpty && ref.name.isNotEmpty) p.name = ref.name;
+        return;
+      }
+    }
+    // the same barcode can only belong to one item
+    if (ref.code != null) {
+      for (final other in pantry.live) {
+        if (!identical(other, item) && other.products.any((p) => p.code == ref.code)) {
+          other.products.removeWhere((p) => p.code == ref.code);
+          _put(pantry, other);
+        }
+      }
+    }
+    item.products.add(ref);
+  }
+
+  void attachProduct(PantryItem item, ProductRef ref) {
+    _attach(item, ref);
+    _put(pantry, item);
+  }
+
+  void detachProduct(PantryItem item, ProductRef ref) {
+    item.products.remove(ref);
+    _put(pantry, item);
+  }
+
+  /// [from] joins [into]: amounts add up, products (barcodes, names) move over.
+  PantryItem mergeInto(PantryItem from, PantryItem into) {
+    final add = convert(from.qty, from.unit, into.unit);
+    into.qty = _r(into.qty + (add ?? (into.qty <= 0 ? from.qty : 0)));
+    if (add == null && into.qty <= 0) into.unit = from.unit;
+    for (final p in List.of(from.products)) {
+      _attach(into, p);
+    }
+    into
+      ..photo ??= from.photo
+      ..icon ??= from.icon
+      ..ar ??= from.ar;
+    from.deleted = true;
+    _put(pantry, from);
+    _put(pantry, into);
+    return into;
+  }
+
+  /// Normalised product text for matching receipt lines / package names:
+  /// lowercase, no sizes ("500g", "1,5l"), no punctuation, no stray numbers.
+  static String productKey(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'\d+[.,]?\d*\s*(kg|g|gr|ml|l|ltr|cl|stk|st|x|pcs|pack)\b'), ' ')
+      // keep Latin (incl. accents/umlauts) and Arabic letters
+      .replaceAll(RegExp(r'[^a-zÀ-ɏ؀-ۿ ]', unicode: true), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  /// Best pantry item for a product name from a receipt or package.
+  /// Learned names (metadata) first, then the item names themselves.
+  PantryItem? matchProduct(String raw) {
+    final key = productKey(raw);
+    if (key.length < 2) return null;
+    final words = key.split(' ').where((w) => w.length > 1).toSet();
+    PantryItem? best;
+    var bestScore = 0.0;
+    double score(String other) {
+      final k = productKey(other);
+      if (k.isEmpty) return 0;
+      if (k == key) return 1;
+      final o = k.split(' ').where((w) => w.length > 1).toSet();
+      if (o.isEmpty || words.isEmpty) return 0;
+      final common = o.intersection(words).length;
+      return common / (o.length > words.length ? o.length : words.length);
+    }
+
+    for (final p in pantry.live) {
+      if (p.isLeftover) continue;
+      for (final ref in p.products) {
+        if (ref.name.isEmpty) continue;
+        final s = score(ref.name);
+        if (s > bestScore) {
+          bestScore = s;
+          best = p;
+        }
+      }
+      // the item's own name inside the receipt text ("…TOMATEN KETCHUP…")
+      final own = productKey(p.name);
+      if (own.length > 2 && (' $key ').contains(' $own ')) {
+        final s = 0.75;
+        if (s > bestScore) {
+          bestScore = s;
+          best = p;
+        }
+      }
+    }
+    return bestScore >= 0.6 ? best : null;
+  }
+
+  /// Receipt line bought: add to [item] (or create it) and remember the
+  /// receipt's name so the next receipt matches by itself.
+  PantryItem addFromReceipt({
+    required String receiptName,
+    PantryItem? item,
+    String? newName,
+    double count = 1,
+  }) {
+    var target = item;
+    if (target == null) {
+      final (n, a) = splitName(newName ?? receiptName);
+      target = findPantry(n, a) ??
+          PantryItem(name: n, ar: a, qty: 0, category: guessCategory(n));
+    }
+    final per = target.lastBuy ?? (target.unit.isEmpty || target.unit == 'pcs' ? 1.0 : defaultBuy(target.unit));
+    target.qty = _r(target.qty + per * count);
+    _attach(target, ProductRef(name: receiptName.trim()));
+    _put(pantry, target);
+    return target;
   }
 
   /// Saves downloaded/picked bytes as a repo photo (uploaded on next sync).

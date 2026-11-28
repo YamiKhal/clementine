@@ -11,6 +11,7 @@ import '../services/food_facts.dart';
 import '../theme.dart';
 import 'bilingual.dart';
 import 'kit.dart';
+import 'unit_picker.dart';
 
 /// Camera barcodes are Android-only here.
 bool get canScan => Platform.isAndroid;
@@ -117,20 +118,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Wrap(spacing: 6, runSpacing: 6, children: [
-                    for (final u in commonUnits)
-                      ChoiceChip(
-                        label: Text(unitLabel(u)),
-                        selected: unit == u,
-                        showCheckmark: false,
-                        selectedColor: C.brown,
-                        backgroundColor: Colors.white,
-                        side: BorderSide.none,
-                        labelStyle: TextStyle(
-                            fontWeight: FontWeight.w800, color: unit == u ? Colors.white : C.cocoa),
-                        onSelected: (_) => setLocal(() => unit = u),
-                      ),
-                  ]),
+                  child: Align(alignment: AlignmentDirectional.centerStart, child: UnitPicker(unit: unit, onChanged: (u) => setLocal(() => unit = u))),
                 ),
               ]),
               const SizedBox(height: 16),
@@ -156,6 +144,7 @@ class _ScanScreenState extends State<ScanScreen> {
           code: code,
           name: n.name,
           ar: n.ar,
+          original: [p?.name, p?.nameAr].whereType<String>().join(' / '),
           qty: parseNum(qty.text) ?? 1,
           unit: unit,
           photo: photo,

@@ -13,6 +13,7 @@ import '../theme.dart';
 import 'bilingual.dart';
 import 'item_avatar.dart';
 import 'kit.dart';
+import 'unit_picker.dart';
 
 Widget _sheetTitle(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -410,9 +411,102 @@ class _PantryEditorState extends State<_PantryEditor> {
       ..lowAt = p.essential ? parseNum(_low.text) : null
       ..target = p.essential ? parseNum(_target.text) : null
       ..portion = p.everyday ? parseNum(_portion.text) : null;
-    store.savePantry(p);
     if (n.teach && p.ar != null && !isArabic(p.name)) store.learnWord(p.name, p.ar!);
+    // Same name as another item? Then it's the same thing: join them
+    // (e.g. two ketchup brands both called "Ketchup").
+    final other = store.findPantry(p.name, p.ar);
+    if (other != null && other.id != p.id) {
+      final snap = store.snapshot();
+      if (widget.item != null) {
+        store.mergeInto(p, other);
+      } else {
+        store.mergeInto(p..deleted = true, other);
+      }
+      Navigator.pop(context);
+      toast('${tx('Joined with', 'انضم إلى')} ${other.label} 🔗', undo: snap);
+      return;
+    }
+    store.savePantry(p);
     Navigator.pop(context);
+  }
+
+  bool _productsOpen = false;
+
+  /// Hidden-by-default list of store products (barcodes / original names)
+  /// that count as this item.
+  Widget _products() {
+    final list = p.products;
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          InkWell(
+            onTap: () => setState(() => _productsOpen = !_productsOpen),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(children: [
+                const Text('🏷️', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    tx('Products linked (${list.length})', 'منتجات مرتبطة (${list.length})'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: C.muted),
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: _productsOpen ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: const Icon(Icons.expand_more_rounded, color: C.muted),
+                ),
+              ]),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: !_productsOpen
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 6, 10),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (list.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            tx('Scan a barcode or a receipt and the products show up here.',
+                                'امسح باركود أو فاتورة وبتظهر المنتجات هون.'),
+                            style: const TextStyle(color: C.muted, fontSize: 12.5),
+                          ),
+                        ),
+                      for (final ref in list)
+                        Row(children: [
+                          Icon(ref.code != null ? Icons.qr_code_2_rounded : Icons.receipt_long_rounded,
+                              size: 18, color: C.tan),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(ref.name.isEmpty ? tx('(no name)', '(بدون اسم)') : ref.name,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                              if (ref.code != null)
+                                Text(ref.code!, style: const TextStyle(color: C.muted, fontSize: 11.5)),
+                            ]),
+                          ),
+                          IconButton(
+                            tooltip: tx('Unlink', 'فك الربط'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => setState(() => list.remove(ref)),
+                            icon: const Icon(Icons.link_off_rounded, size: 18, color: C.muted),
+                          ),
+                        ]),
+                    ]),
+                  ),
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget _label(String t) => Padding(
@@ -500,21 +594,7 @@ class _PantryEditorState extends State<_PantryEditor> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final u in commonUnits)
-                    ChoiceChip(
-                      label: Text(unitLabel(u)),
-                      selected: p.unit == u,
-                      showCheckmark: false,
-                      selectedColor: C.brown,
-                      backgroundColor: Colors.white,
-                      side: BorderSide.none,
-                      labelStyle: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: p.unit == u ? Colors.white : C.cocoa),
-                      onSelected: (_) => setState(() => p.unit = u),
-                    ),
-                ]),
+                child: Align(alignment: AlignmentDirectional.centerStart, child: UnitPicker(unit: p.unit, onChanged: (u) => setState(() => p.unit = u))),
               ),
             ]),
             _label(tx('Where', 'وين')),
@@ -583,6 +663,7 @@ class _PantryEditorState extends State<_PantryEditor> {
                   icon: const Icon(Icons.close_rounded, color: C.muted),
                 ),
             ]),
+            _products(),
             const SizedBox(height: 24),
             Row(children: [
               if (widget.item != null)
@@ -634,20 +715,7 @@ Future<void> showBuyDialog(BuildContext context, ShopLine l) async {
               onSubmitted: (_) => Navigator.pop(ctx, true),
             ),
             const SizedBox(height: 10),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final u in commonUnits)
-                ChoiceChip(
-                  label: Text(unitLabel(u)),
-                  selected: unit == u,
-                  showCheckmark: false,
-                  selectedColor: C.brown,
-                  backgroundColor: Colors.white,
-                  side: BorderSide.none,
-                  labelStyle: TextStyle(
-                      fontWeight: FontWeight.w800, color: unit == u ? Colors.white : C.cocoa),
-                  onSelected: (_) => setLocal(() => unit = u),
-                ),
-            ]),
+            UnitPicker(unit: unit, onChanged: (u) => setLocal(() => unit = u)),
           ],
         ),
         actions: [

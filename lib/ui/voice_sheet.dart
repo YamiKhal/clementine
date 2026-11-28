@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../core/emoji.dart';
@@ -29,6 +30,9 @@ class _VoiceSheetState extends State<_VoiceSheet> with SingleTickerProviderState
     ..repeat(reverse: true);
   String _text = '';
   bool _listening = false;
+
+  /// Language we listen in ('en' / 'ar'); remembered, starts as the app language.
+  String _lang = isAr ? 'ar' : 'en';
   String? _error;
   bool _toShop = false;
 
@@ -45,7 +49,11 @@ class _VoiceSheetState extends State<_VoiceSheet> with SingleTickerProviderState
   @override
   void initState() {
     super.initState();
-    _start();
+    SharedPreferences.getInstance().then((p) {
+      final saved = p.getString('voiceLang');
+      if (saved != null && saved != _lang && mounted) setState(() => _lang = saved);
+      _start();
+    });
   }
 
   @override
@@ -66,14 +74,17 @@ class _VoiceSheetState extends State<_VoiceSheet> with SingleTickerProviderState
         setState(() => _error = tx('Voice isn\'t available on this device', 'الصوت مش متاح على هالجهاز'));
         return;
       }
+      // Prefer a locale the phone lists; otherwise ask for it explicitly —
+      // Google's recognizer understands Arabic even when it isn't listed.
+      final want = _lang;
+      final ids = [for (final l in await _speech.locales()) l.localeId];
       String? locale;
-      final want = isAr ? 'ar' : 'en';
-      for (final l in await _speech.locales()) {
-        if (l.localeId.toLowerCase().startsWith(want)) {
-          locale = l.localeId;
-          break;
-        }
+      for (final pref in want == 'ar' ? const ['ar-SA', 'ar_SA', 'ar-JO', 'ar_JO', 'ar-EG', 'ar_EG', 'ar'] : const ['en-US', 'en_US', 'en-GB', 'en_GB', 'en']) {
+        locale = ids.where((id) => id.toLowerCase().startsWith(pref.toLowerCase())).firstOrNull;
+        if (locale != null) break;
       }
+      locale ??= want == 'ar' ? 'ar-SA' : null;
+      await _speech.stop();
       setState(() {
         _error = null;
         _text = '';
@@ -123,6 +134,27 @@ class _VoiceSheetState extends State<_VoiceSheet> with SingleTickerProviderState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: C.brown,
+                selectedForegroundColor: Colors.white,
+                visualDensity: VisualDensity.compact,
+              ),
+              segments: const [
+                ButtonSegment(value: 'en', label: Text('EN')),
+                ButtonSegment(value: 'ar', label: Text('ع')),
+              ],
+              selected: {_lang},
+              onSelectionChanged: (s) {
+                setState(() => _lang = s.first);
+                SharedPreferences.getInstance().then((p) => p.setString('voiceLang', _lang));
+                _start();
+              },
+            ),
+          ),
           GestureDetector(
             onTap: _listening ? _speech.stop : _start,
             child: ScaleTransition(

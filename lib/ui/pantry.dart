@@ -8,6 +8,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'kit.dart';
 import 'item_avatar.dart';
+import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'sheets.dart';
 
@@ -87,6 +88,12 @@ class _PantryScreenState extends State<PantryScreen> {
               emoji: '🧺',
               subtitle: tx('${all.length} items', '${all.length} غرض'),
               actions: [
+                if (canScanReceipt)
+                  IconButton(
+                    tooltip: tx('Scan a receipt', 'امسح فاتورة'),
+                    onPressed: () => scanReceipt(context),
+                    icon: const Icon(Icons.receipt_long_rounded),
+                  ),
                 if (canScan)
                   IconButton(
                     tooltip: tx('Scan a barcode', 'امسح باركود'),

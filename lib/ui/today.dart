@@ -12,18 +12,6 @@ import 'item_avatar.dart';
 import 'sheets.dart';
 import 'voice_sheet.dart';
 
-String _greeting(DateTime now, String name) {
-  final h = now.hour;
-  final g = h < 5
-      ? tx('Sweet dreams', 'أحلام سعيدة')
-      : h < 12
-          ? tx('Good morning', 'صباح الخير')
-          : h < 17
-              ? tx('Good afternoon', 'مسا الخير')
-              : tx('Good evening', 'مسا الخير');
-  return name.isEmpty ? g : '$g${tx(', ', ' يا ')}$name';
-}
-
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key});
 
@@ -50,9 +38,9 @@ class TodayScreen extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               Header(
-                _greeting(now, store.settings.name),
+                // "Saturday, 28 November"
+                '${weekdayLong(now.weekday)}${isAr ? '،' : ','} ${now.day} ${monthName(now.month)}',
                 emoji: '🍊',
-                subtitle: '${weekdayLong(now.weekday)}، ${now.day} ${monthName(now.month)}'.replaceAll('،', isAr ? '،' : ','),
                 actions: [
                   IconButton(
                     tooltip: tx('Voice add', 'إضافة بالصوت'),
