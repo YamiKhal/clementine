@@ -113,6 +113,15 @@ abstract final class RecipeImport {
     return null;
   }
 
+  /// A schema.org "Recipe" object (from a web page, or a JSON file someone
+  /// saved/generated) -> our recipe.
+  static bool isSchemaRecipe(Map m) {
+    final t = m['@type'];
+    return t == 'Recipe' || (t is List && t.contains('Recipe')) || m.containsKey('recipeIngredient');
+  }
+
+  static Future<Recipe> fromSchema(Map<String, dynamic> d, {String source = ''}) => _toRecipe(d, source);
+
   static Future<Recipe> _toRecipe(Map<String, dynamic> d, String url) async {
     final (name, ar) = store.splitName(_clean(d['name']?.toString() ?? 'Recipe'));
     final yieldRaw = d['recipeYield'];
@@ -147,7 +156,7 @@ abstract final class RecipeImport {
       ingredients: ingredients,
       steps: _steps(d['recipeInstructions']),
       photos: photos,
-      notes: url,
+      notes: url.startsWith('http') ? url : '',
     );
   }
 }

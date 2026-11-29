@@ -110,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     final token = c.text.trim();
-    c.dispose();
+    disposeLater([c]);
     if (ok == true && token.isNotEmpty) {
       await store.replaceToken(token);
       toast(store.syncError ?? tx('Token updated ✓', 'تم تحديث الرمز ✓'));

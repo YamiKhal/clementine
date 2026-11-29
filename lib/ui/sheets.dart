@@ -549,8 +549,7 @@ class _PantryEditorState extends State<_PantryEditor> {
           ..unit = unit;
       });
     }
-    name.dispose();
-    qty.dispose();
+    disposeLater([name, qty]);
   }
 
   /// Hidden-by-default list of store products (barcodes / original names)

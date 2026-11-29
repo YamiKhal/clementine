@@ -197,8 +197,7 @@ class _ScanScreenState extends State<ScanScreen> {
         toast('${emojiFor(it.name)} ${it.label} · ${pretty(it.qty, it.unit)}', undo: snap);
       }
     }
-    names.dispose();
-    qty.dispose();
+    disposeLater([names.main, names.other, qty]);
   }
 
   @override

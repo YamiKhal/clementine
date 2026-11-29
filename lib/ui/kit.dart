@@ -375,3 +375,12 @@ Future<bool> confirm(BuildContext context, String title, {String? action}) async
   );
   return ok ?? false;
 }
+
+/// Disposes controllers of a dialog/sheet once it has finished animating
+/// away (disposing right after `await showDialog` breaks the closing frames).
+void disposeLater(Iterable<ChangeNotifier> controllers) =>
+    Future.delayed(const Duration(milliseconds: 600), () {
+      for (final c in controllers) {
+        c.dispose();
+      }
+    });

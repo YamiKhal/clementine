@@ -44,7 +44,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
             return Column(children: [
               Header(tx('Recipes', 'الوصفات'), emoji: '📖', subtitle: tx('$total saved', '$total وصفة'), actions: [
                 IconButton(
-                  tooltip: tx('Recipe from a link', 'وصفة من رابط'),
+                  tooltip: tx('Add recipes: link, JSON or CSV', 'أضف وصفات: رابط، JSON أو CSV'),
                   onPressed: () => importRecipe(context),
                   icon: const Icon(Icons.add_link_rounded),
                 ),
