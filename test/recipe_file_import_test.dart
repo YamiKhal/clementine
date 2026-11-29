@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:clementine/globals.dart';
+import 'package:clementine/services/ai_prompt.dart';
 import 'package:clementine/services/recipe_file_import.dart';
+import 'package:clementine/ui/cook_mode.dart';
 import 'package:clementine/ui/import_recipe.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -146,5 +148,52 @@ Enjoy!''');
     expect(store.recipes.live.map((r) => r.name), containsAll(['Falafel wrap', 'Mint tea']));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  // The example inside each prompt is exactly what an AI will copy, so it
+  // must import cleanly (as an AI would answer: one ```json block).
+  String exampleAnswer(String prompt) {
+    final start = prompt.indexOf('[\n  {');
+    final end = prompt.indexOf('\n]\n', start) + 2;
+    return '```json\n${prompt.substring(start, end)}\n```';
+  }
+
+  test('English AI prompt example imports cleanly', () async {
+    final p = aiPrompt(arabic: false);
+    expect(p, contains('```json'));
+    expect(p, isNot(contains('ChatGPT')));
+    final r = (await parse(exampleAnswer(p))).single;
+    expect([r.name, r.servings, r.minutes], ['Lamb stew', 4, 90]);
+    expect(r.ingredients.map((i) => [i.name, i.qty, i.unit]).toList(), [
+      ['Lamb', 800, 'g'],
+      ['Onion', 2, ''],
+      ['Garlic', 3, 'clove'],
+      ['Tomatoes', 400, 'g'],
+      ['Olive oil', 2, 'tbsp'],
+      ['Cumin', 1, 'tsp'],
+      ['Salt', null, ''],
+    ]);
+    expect(r.steps.length, 5);
+    expect(findDurations(r.steps.last), [60]);
+  });
+
+  test('Arabic AI prompt example imports into the same pantry names', () async {
+    final p = aiPrompt(arabic: true);
+    expect(p, contains('طلبي'));
+    final r = (await parse(exampleAnswer(p))).single;
+    expect([r.servings, r.minutes], [4, 90]);
+    // Arabic text, but matched to the canonical (English) pantry names
+    expect(r.ingredients.map((i) => [i.name, i.qty, i.unit]).toList(), [
+      ['Lamb', 800, 'g'],
+      ['Onions', 2, ''],
+      ['Garlic', 3, 'clove'],
+      ['Tomatoes', 400, 'g'],
+      ['Olive oil', 2, 'tbsp'],
+      ['Cumin', 1, 'tsp'],
+      ['Salt', null, ''],
+    ]);
+    expect(r.ingredients.first.ar, 'لحم غنم');
+    expect(findDurations(r.steps[2]), [10]);
+    expect(findDurations(r.steps.last), [60]);
   });
 }

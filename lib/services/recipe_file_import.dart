@@ -365,19 +365,4 @@ abstract final class RecipeFileImport {
     if (row.any((x) => x.trim().isNotEmpty)) rows.add(row);
     return rows;
   }
-
-  /// A ready-made request for ChatGPT & co. that produces importable JSON.
-  static const aiPrompt = '''Give me the recipe(s) as JSON only, in this exact format (a list, one object per recipe):
-[
-  {
-    "name": "Recipe name",
-    "servings": 4,
-    "minutes": 45,
-    "ingredients": ["500 g chicken", "2 tbsp olive oil", "1 tsp salt"],
-    "steps": ["First step", "Second step"],
-    "tags": ["dinner"],
-    "notes": ""
-  }
-]
-Use metric units (g, kg, ml, l, tsp, tbsp, cup, pcs) and put the amount before the ingredient.''';
 }

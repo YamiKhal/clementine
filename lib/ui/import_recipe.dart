@@ -6,6 +6,7 @@ import '../core/dictionary.dart';
 import '../globals.dart';
 import '../i18n.dart';
 import '../models.dart';
+import '../services/ai_prompt.dart';
 import '../services/recipe_file_import.dart';
 import '../services/recipe_import.dart';
 import '../theme.dart';
@@ -19,7 +20,7 @@ class _Source {
   final String? text;
 }
 
-/// 🔗 Add recipes: paste a link, paste JSON/CSV (e.g. from ChatGPT), or pick
+/// 🔗 Add recipes: paste a link, paste JSON/CSV (e.g. from an AI chat), or pick
 /// a .json / .csv file. One recipe opens the editor to check it; several
 /// open a list to pick which ones to add.
 Future<void> importRecipe(BuildContext context, [String? shared]) async {
@@ -129,12 +130,12 @@ Future<_Source?> _askSource(BuildContext context) async {
           const SizedBox(height: 6),
           TextButton.icon(
             onPressed: () {
-              Clipboard.setData(const ClipboardData(text: RecipeFileImport.aiPrompt));
-              toast(tx('Copied — paste it into ChatGPT with your recipe request 🤖',
-                  'انسخ — الصقه بـChatGPT مع طلب الوصفة 🤖'));
+              Clipboard.setData(ClipboardData(text: aiPrompt(arabic: isAr)));
+              toast(tx('Copied — paste it into your AI chat and add what you want 🤖',
+                  'انسخ — الصقه بمحادثة الذكاء الاصطناعي واكتب طلبك بعده 🤖'));
             },
             icon: const Icon(Icons.smart_toy_outlined, size: 18),
-            label: Text(tx('Copy a prompt for ChatGPT', 'انسخ طلب جاهز لـChatGPT'),
+            label: Text(tx('Copy AI prompt', 'انسخ طلب الذكاء الاصطناعي'),
                 style: const TextStyle(fontSize: 12.5)),
           ),
         ]),
