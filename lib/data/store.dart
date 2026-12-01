@@ -786,17 +786,68 @@ class AppStore extends ChangeNotifier {
     return path;
   }
 
-  Future<void> _uploadPhotos(GitHub gh) async {
-    for (final p in List.of(_uploads)) {
-      final f = _imgFile(p);
-      if (await f.exists()) {
+  /// Photos waiting to go up to GitHub.
+  int get pendingPhotos => _uploads.length;
+
+  /// (done, total) while photos upload, else null.
+  final photoProgress = ValueNotifier<(int, int)?>(null);
+
+  Future<void>? _photoJob;
+
+  /// Uploads queued photos right now (throws when offline — they stay queued).
+  Future<void> uploadPhotosNow() async {
+    final gh = _gh;
+    if (gh == null) return;
+    await _uploadPhotos(gh);
+  }
+
+  /// One upload at a time; sync and a manual upload share the same job.
+  Future<void> _uploadPhotos(GitHub gh) =>
+      _photoJob ??= _doUploadPhotos(gh).whenComplete(() {
+        _photoJob = null;
+        photoProgress.value = null;
+      });
+
+  static const _photoBatch = 10;
+
+  Future<void> _doUploadPhotos(GitHub gh) async {
+    final todo = List.of(_uploads);
+    if (todo.isEmpty) return;
+    var done = 0;
+    photoProgress.value = (0, todo.length);
+    for (var i = 0; i < todo.length; i += _photoBatch) {
+      final batch = todo.skip(i).take(_photoBatch).toList();
+      final files = <String, List<int>>{};
+      for (final p in batch) {
+        final f = _imgFile(p);
+        if (await f.exists()) files[p] = await f.readAsBytes();
+      }
+      if (batch.length == 1 && files.isNotEmpty) {
+        await _putPhoto(gh, batch.first, files.values.first);
+      } else if (files.isNotEmpty) {
         try {
-          await gh.put(p, await f.readAsBytes(), message: '${settings.name}: photo');
-        } on ConflictException {
-          // already uploaded
+          await gh.commitFiles(files,
+              message: '${settings.name}: ${files.length} photo${files.length == 1 ? '' : 's'}');
+        } on GitHubException catch (e) {
+          // e.g. an empty repo without a branch yet: fall back to one by one.
+          debugPrint('batch photos: $e');
+          for (final e in files.entries) {
+            await _putPhoto(gh, e.key, e.value);
+          }
         }
       }
-      _uploads.remove(p);
+      _uploads.removeWhere(batch.contains);
+      done += batch.length;
+      photoProgress.value = (done, todo.length);
+      await _queueSave();
+    }
+  }
+
+  Future<void> _putPhoto(GitHub gh, String path, List<int> bytes) async {
+    try {
+      await gh.put(path, bytes, message: '${settings.name}: photo');
+    } on ConflictException {
+      // already uploaded
     }
   }
 

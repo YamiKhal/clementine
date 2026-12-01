@@ -81,6 +81,45 @@ void main() {
     expect(names, contains('Rice')); // manual extra
   });
 
+  testWidgets('recipes: mass select, select all, favorite, undo', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    appLang.value = 'en';
+    store.saveRecipe(Recipe(name: 'Fattoush'));
+    await tester.pumpWidget(const ClementineApp());
+    await tester.pump();
+    tabIndex.value = 2;
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byTooltip('Select & edit many'));
+    await tester.pump();
+    expect(find.text('0 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Select all'));
+    await tester.pump();
+    final n = store.recipes.live.length;
+    expect(find.text('$n selected'), findsOneWidget);
+
+    await tester.tap(find.text('Favorite'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(store.recipes.live.every((r) => r.fav), isTrue);
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    expect(store.recipes.live.any((r) => r.fav), isFalse);
+
+    await tester.tap(find.byTooltip('Invert selection'));
+    await tester.pump();
+    expect(find.text('0 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Done'));
+    await tester.pump();
+    expect(find.byTooltip('Select & edit many'), findsOneWidget);
+
+    tabIndex.value = 0;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   for (final lang in ['en', 'ar']) {
     testWidgets('all tabs render ($lang)', (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);

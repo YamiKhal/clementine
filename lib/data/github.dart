@@ -152,6 +152,65 @@ class GitHub {
     _check(r);
     return ((jsonDecode(r.body) as Map)['content'] as Map)['sha'] as String;
   }
+
+  String? _branch;
+
+  Future<Map<String, dynamic>> _json(String method, String path, [Object? body]) async {
+    final uri = Uri.https(_host, '/repos/$owner/$repo$path');
+    final h = _h({'Content-Type': 'application/json'});
+    final r = await switch (method) {
+      'GET' => _c.get(uri, headers: h),
+      'PATCH' => _c.patch(uri, headers: h, body: jsonEncode(body)),
+      _ => _c.post(uri, headers: h, body: jsonEncode(body)),
+    }
+        .timeout(const Duration(seconds: 90));
+    _check(r);
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  /// Adds/overwrites many files in ONE commit (Git Data API): one blob per
+  /// file, then a single tree + commit + branch move. Much faster than one
+  /// Contents API call (= one commit) per photo. Retries when someone else
+  /// moved the branch in between.
+  Future<void> commitFiles(Map<String, List<int>> files, {String message = 'files'}) async {
+    if (files.isEmpty) return;
+    _branch ??= (await _json('GET', ''))['default_branch'] as String? ?? 'main';
+    final branch = _branch!;
+
+    // Blobs, a few at a time.
+    final entries = files.entries.toList();
+    final shas = <String, String>{};
+    for (var i = 0; i < entries.length; i += 4) {
+      await Future.wait([
+        for (final e in entries.skip(i).take(4))
+          _json('POST', '/git/blobs', {'content': base64.encode(e.value), 'encoding': 'base64'})
+              .then((j) => shas[e.key] = j['sha'] as String),
+      ]);
+    }
+
+    for (var attempt = 0;; attempt++) {
+      final head = ((await _json('GET', '/git/ref/heads/$branch'))['object'] as Map)['sha'] as String;
+      final baseTree = ((await _json('GET', '/git/commits/$head'))['tree'] as Map)['sha'] as String;
+      final tree = (await _json('POST', '/git/trees', {
+        'base_tree': baseTree,
+        'tree': [
+          for (final e in shas.entries) {'path': e.key, 'mode': '100644', 'type': 'blob', 'sha': e.value},
+        ],
+      }))['sha'] as String;
+      final commit = (await _json('POST', '/git/commits', {
+        'message': message,
+        'tree': tree,
+        'parents': [head],
+      }))['sha'] as String;
+      try {
+        await _json('PATCH', '/git/refs/heads/$branch', {'sha': commit, 'force': false});
+        return;
+      } on GitHubException catch (e) {
+        // 422 "Update is not a fast forward": a data file was pushed meanwhile.
+        if (e.status != 422 || attempt >= 4) rethrow;
+      }
+    }
+  }
 }
 
 /// Code that lets another family device join the same repo.

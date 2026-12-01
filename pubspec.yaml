@@ -1,7 +1,7 @@
 name: clementine
 description: Cute family pantry, recipes and meal planner. Data lives in a private GitHub repo.
 publish_to: 'none'
-version: 1.6.1+10
+version: 1.7.0+11
 
 environment:
   sdk: ^3.6.0
@@ -28,6 +28,7 @@ dependencies:
   speech_to_text: ^7.5.0
   wakelock_plus: ^1.5.2
   file_selector: ^1.1.0
+  image: ^4.5.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
