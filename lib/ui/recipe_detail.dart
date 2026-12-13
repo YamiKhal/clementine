@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/emoji.dart';
 import '../core/units.dart';
 import '../globals.dart';
 import '../i18n.dart';
@@ -95,7 +94,7 @@ class RecipeDetail extends StatelessWidget {
                               Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 7),
                                 child: Row(children: [
-                                  Text(emojiFor(l.ing.name), style: const TextStyle(fontSize: 20)),
+                                  Text(l.ing.emoji, style: const TextStyle(fontSize: 20)),
                                   const SizedBox(width: 10),
                                   Expanded(child: Text(l.ing.label, style: bold)),
                                   Text(pretty(l.ing.qty, l.ing.unit), style: mutedStyle),

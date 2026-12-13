@@ -5,7 +5,6 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/emoji.dart';
 import '../core/units.dart';
-import '../core/dictionary.dart';
 import '../globals.dart';
 import '../i18n.dart';
 import '../models.dart';
@@ -13,10 +12,11 @@ import '../theme.dart';
 import 'bilingual.dart';
 import 'item_avatar.dart';
 import 'kit.dart';
+import 'recipe_line_sheets.dart';
 
 class _StepItem {
-  _StepItem(String text) : c = TextEditingController(text: text);
-  final TextEditingController c;
+  _StepItem(this.text);
+  String text;
 }
 
 /// New / edit recipe. Ingredient and step fields add a line on Enter,
@@ -37,11 +37,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
   bool get _isNew => widget.recipe == null || widget.imported;
   late final _names = NameFields.of(r.name, r.nameAr);
 
-  /// Other-language drawers of ingredient rows (by ingredient identity).
-  final _ingNames = <Ingredient, NameFields>{};
-  final _ingOpen = <Ingredient>{};
-
-  NameFields _fieldsFor(Ingredient i) => _ingNames.putIfAbsent(i, () => NameFields.of(i.name, i.ar));
+  /// Translations typed in the ingredient sheets, taught on save.
+  final _teach = <(String, String)>[];
   late final _minutes = TextEditingController(text: r.minutes?.toString() ?? '');
   late final _tags = TextEditingController(text: r.tags.join(', '));
   late final _notes = TextEditingController(text: r.notes);
@@ -51,13 +48,10 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
   @override
   void dispose() {
-    for (final c in [_minutes, _tags, _notes, _ing, _step, ..._steps.map((s) => s.c)]) {
+    for (final c in [_minutes, _tags, _notes, _ing, _step]) {
       c.dispose();
     }
     _names.dispose();
-    for (final f in _ingNames.values) {
-      f.dispose();
-    }
     super.dispose();
   }
 
@@ -158,17 +152,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
       ..nameAr = n.ar;
     final teach = <(String, String)>[
       if (n.teach && n.ar != null) (n.name, n.ar!),
+      ..._teach,
     ];
-    for (final i in r.ingredients) {
-      final f = _ingNames[i];
-      if (f == null) continue;
-      final ni = f.resolve();
-      if (ni.name.isEmpty) continue;
-      i
-        ..name = ni.name
-        ..ar = ni.ar;
-      if (ni.teach && ni.ar != null) teach.add((ni.name, ni.ar!));
-    }
     r
       ..minutes = int.tryParse(_minutes.text.trim())
       ..notes = _notes.text.trim()
@@ -177,7 +162,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
           .map((t) => t.trim().replaceAll('#', ''))
           .where((t) => t.isNotEmpty)
           .toList()
-      ..steps = _steps.map((s) => s.c.text.trim()).where((s) => s.isNotEmpty).toList();
+      ..steps = _steps.map((s) => s.text.trim()).where((s) => s.isNotEmpty).toList();
     if (_isNew || oldName != r.name) {
       r.emoji = emojiFor(r.name, fallback: '🍲');
     }
@@ -201,79 +186,144 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
   // ---------------------------------------------------------------- UI
 
-  Widget _ingredientRow(int i) {
-    final ing = r.ingredients[i];
-    final open = _ingOpen.contains(ing);
-    final f = _ingNames[ing];
-    final hasOther = f != null ? f.otherFilled : (isAr ? !isArabic(ing.name) : (ing.ar ?? '').isNotEmpty);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Soft(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
-        radius: 16,
-        onTap: () => setState(() {
-          // tap = edit: put it back in the field
-          final removed = r.ingredients.removeAt(i);
-          _ingOpen.remove(removed);
-          _ingNames.remove(removed)?.dispose();
-          _ing.text = [pretty(removed.qty, removed.unit), removed.label]
-              .where((s) => s.isNotEmpty)
-              .join(' ');
-        }),
-        child: Column(children: [
-          Row(children: [
-            Text(emojiFor(ing.name), style: const TextStyle(fontSize: 18)),
-            const SizedBox(width: 10),
-            Expanded(child: Text(ing.label, style: bold)),
-            Text(pretty(ing.qty, ing.unit), style: mutedStyle),
-            IconButton(
-              tooltip: tx('Name in Arabic', 'الاسم بالإنجليزي'),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(() {
-                _fieldsFor(ing);
-                open ? _ingOpen.remove(ing) : _ingOpen.add(ing);
-              }),
-              icon: Icon(open ? Icons.expand_less_rounded : Icons.translate_rounded,
-                  size: 17, color: hasOther || open ? C.brown : C.tan),
+  Future<void> _editIngredient(Ingredient ing) async {
+    final res = await editIngredient(context, ing);
+    if (res == null || !mounted) return;
+    setState(() {
+      final i = r.ingredients.indexOf(ing);
+      if (i < 0) return;
+      if (res.deleted) {
+        r.ingredients.removeAt(i);
+        _undoBar(tx('Removed ${ing.label}', 'انحذف ${ing.label}'), () => r.ingredients.insert(i, ing));
+      } else {
+        r.ingredients[i] = res.ingredient!;
+        if (res.teach != null) _teach.add(res.teach!);
+      }
+    });
+  }
+
+  Future<void> _editStep(_StepItem s, int i) async {
+    final t = await editStep(context, s.text, i + 1);
+    if (t == null || !mounted) return;
+    setState(() {
+      if (t.isEmpty) {
+        final at = _steps.indexOf(s);
+        _steps.remove(s);
+        _undoBar(tx('Removed step ${i + 1}', 'انحذفت الخطوة ${i + 1}'), () => _steps.insert(at, s));
+      } else {
+        s.text = t;
+      }
+    });
+  }
+
+  /// Removed a line from the (not yet saved) recipe: offer to put it back.
+  void _undoBar(String msg, VoidCallback undo) {
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w700)),
+      persist: false,
+      action: SnackBarAction(
+        label: tx('Undo', 'تراجع'),
+        textColor: C.honey,
+        onPressed: () {
+          if (mounted) setState(undo);
+        },
+      ),
+    ));
+  }
+
+  /// One row of a reorderable list: drag handle · content · ✏️.
+  Widget _row({
+    required Key key,
+    required int index,
+    required Widget lead,
+    required Widget body,
+    required VoidCallback onEdit,
+  }) =>
+      Padding(
+        key: key,
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Soft(
+          padding: const EdgeInsetsDirectional.fromSTEB(2, 4, 4, 4),
+          radius: 16,
+          onTap: onEdit,
+          child: Row(children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: const MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                  child: Icon(Icons.drag_indicator_rounded, size: 20, color: C.tan),
+                ),
+              ),
             ),
+            lead,
+            const SizedBox(width: 10),
+            Expanded(child: body),
             IconButton(
+              tooltip: tx('Edit', 'تعديل'),
               visualDensity: VisualDensity.compact,
-              onPressed: () => setState(() {
-                final removed = r.ingredients.removeAt(i);
-                _ingOpen.remove(removed);
-                _ingNames.remove(removed)?.dispose();
-              }),
-              icon: const Icon(Icons.close_rounded, size: 18, color: C.muted),
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_rounded, size: 18, color: C.brown),
             ),
           ]),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: !open
-                ? const SizedBox(width: double.infinity)
-                : Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 28, end: 10, bottom: 8, top: 2),
-                    child: TextField(
-                      controller: _fieldsFor(ing).other,
-                      autofocus: true,
-                      textDirection: isAr ? TextDirection.ltr : TextDirection.rtl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: deco(
-                        (isAr ? dict.toEn(ing.label) : dict.toAr(ing.name)) ??
-                            tx('الاسم بالعربي — auto if empty', 'English name — تلقائي إذا تركته فاضي'),
-                        icon: Icons.subdirectory_arrow_right_rounded,
-                      ).copyWith(
-                        fillColor: C.latte.withValues(alpha: 0.6),
-                        hintStyle: const TextStyle(color: C.tan, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-          ),
-        ]),
+        ),
+      );
+
+  Widget _ingredientRow(int i) {
+    final ing = r.ingredients[i];
+    final amount = ing.qty == null ? tx('to taste', 'حسب الرغبة') : pretty(ing.qty, ing.unit);
+    return _row(
+      key: ObjectKey(ing),
+      index: i,
+      lead: Text(ing.emoji, style: const TextStyle(fontSize: 18)),
+      onEdit: () => _editIngredient(ing),
+      body: Row(children: [
+        Expanded(
+          child: Row(children: [
+            Flexible(child: Text(ing.label, style: bold)),
+            if (store.pantry.get(ing.pantryId) != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6),
+                child: Tooltip(
+                  message: tx('Linked to the pantry', 'مربوط بالمؤونة'),
+                  child: const Icon(Icons.link_rounded, size: 16, color: C.tan),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Text(amount, style: mutedStyle),
+      ]),
+    );
+  }
+
+  Widget _stepRow(int i) {
+    final s = _steps[i];
+    return _row(
+      key: ObjectKey(s),
+      index: i,
+      lead: Bubble('${i + 1}', size: 28),
+      onEdit: () => _editStep(s, i),
+      body: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(s.text, style: const TextStyle(fontSize: 14.5, height: 1.35)),
       ),
     );
   }
+
+  Widget _reorderable(int count, Widget Function(int) build, void Function(int, int) move) =>
+      ReorderableListView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        itemCount: count,
+        onReorderItem: (from, to) => setState(() => move(from, to)),
+        proxyDecorator: (child, _, __) => Material(color: Colors.transparent, elevation: 6, borderRadius: BorderRadius.circular(16), child: child),
+        itemBuilder: (context, i) => build(i),
+      );
 
   Widget _label(String t) => Padding(
         padding: const EdgeInsetsDirectional.only(top: 22, bottom: 8, start: 4),
@@ -372,7 +422,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
               // Ingredients
               _label(tx('Ingredients', 'المكونات')),
-              for (var i = 0; i < r.ingredients.length; i++) _ingredientRow(i),
+              _reorderable(r.ingredients.length, _ingredientRow,
+                  (from, to) => r.ingredients.insert(to, r.ingredients.removeAt(from))),
               TextField(
                 controller: _ing,
                 keyboardType: TextInputType.multiline,
@@ -401,51 +452,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
               // Steps
               _label(tx('Steps', 'الطريقة')),
-              ReorderableListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                itemCount: _steps.length,
-                onReorderItem: (from, to) => setState(() {
-                  _steps.insert(to, _steps.removeAt(from));
-                }),
-                itemBuilder: (context, i) {
-                  final s = _steps[i];
-                  return Padding(
-                    key: ObjectKey(s),
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Soft(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
-                      radius: 16,
-                      child: Row(children: [
-                        ReorderableDragStartListener(
-                          index: i,
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Bubble('${i + 1}', size: 30),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: TextField(
-                            controller: s.c,
-                            maxLines: null,
-                            decoration: const InputDecoration(
-                                border: InputBorder.none, isDense: true),
-                          ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => setState(() {
-                            _steps.remove(s);
-                          }),
-                          icon: const Icon(Icons.close_rounded, size: 18, color: C.muted),
-                        ),
-                      ]),
-                    ),
-                  );
-                },
-              ),
+              _reorderable(_steps.length, _stepRow, (from, to) => _steps.insert(to, _steps.removeAt(from))),
               TextField(
                 controller: _step,
                 keyboardType: TextInputType.multiline,

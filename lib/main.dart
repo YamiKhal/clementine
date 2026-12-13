@@ -41,6 +41,7 @@ Future<void> main(List<String> args) async {
   }
   if (Platform.isWindows) {
     await Desktop.instance.init(startHidden: args.contains('--minimized'));
+    unawaited(applyMcpSettings()); // only when turned on in Settings
   }
 
   // Android shortcuts / widget buttons / shared recipe links

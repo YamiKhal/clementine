@@ -240,6 +240,7 @@ class BilingualNameField extends StatefulWidget {
     this.style,
     this.autofocus = false,
     this.onChanged,
+    this.initiallyOpen = false,
   });
 
   final NameFields fields;
@@ -249,12 +250,15 @@ class BilingualNameField extends StatefulWidget {
   final bool autofocus;
   final VoidCallback? onChanged;
 
+  /// Show the other-language box from the start.
+  final bool initiallyOpen;
+
   @override
   State<BilingualNameField> createState() => _BilingualNameFieldState();
 }
 
 class _BilingualNameFieldState extends State<BilingualNameField> {
-  bool _open = false;
+  late bool _open = widget.initiallyOpen;
 
   @override
   Widget build(BuildContext context) {

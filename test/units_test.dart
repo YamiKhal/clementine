@@ -51,4 +51,31 @@ void main() {
     expect(convert(1, 'kg', 'l'), isNull);
     expect(pretty(1500, 'g'), '1.5 kg');
   });
+
+  test('scaling servings', () {
+    (double?, String) sc(double? q, String u, double f) => scaleAmount(q, u, f);
+    expect(sc(450, 'g', 0.5), (225.0, 'g'));
+    expect(sc(450, 'g', 2), (900.0, 'g'));
+    expect(sc(1, 'cup', 0.5), (0.5, 'cup'));
+    expect(prettyScaled(1, 'cup', 0.5), '½ cup');
+    expect(sc(1, 'cup', 1 / 3), (1 / 3, 'cup'));
+    expect(sc(2, 'tsp', 3), (2.0, 'tbsp')); // 6 tsp
+    expect(sc(2, 'tbsp', 2), (0.25, 'cup')); // 4 tbsp
+    expect(sc(1, 'tbsp', 0.5), (1.5, 'tsp'));
+    expect(sc(0.25, 'cup', 0.5), (2.0, 'tbsp'));
+    expect(sc(0.5, 'kg', 0.5), (250.0, 'g'));
+    expect(sc(3, '', 0.5), (1.5, '')); // eggs
+    expect(prettyScaled(3, '', 0.5), '1½');
+    expect(sc(1, 'pinch', 0.5), (1.0, 'pinch'));
+    expect(sc(333, 'g', 1 / 3), (110.0, 'g')); // ≥100 g: nearest 5
+    expect(sc(null, '', 2), (null, ''));
+    expect(sc(200, 'ml', 1), (200.0, 'ml'));
+    expect(servingsStep(1, up: false), 0.5);
+    expect(servingsStep(0.5, up: false), 0.5);
+    expect(servingsStep(2, up: true), 3);
+    expect(servingsStep(3, up: false), 2);
+    expect(parseAmount('½'), 0.5);
+    expect(parseAmount('1½'), 1.5);
+    expect(parseAmount('٢'), 2);
+  });
 }

@@ -11,6 +11,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'bilingual.dart';
+import 'cook_mode.dart';
 import 'item_avatar.dart';
 import 'kit.dart';
 import 'unit_picker.dart';
@@ -193,25 +194,28 @@ class _PlanSheetState extends State<_PlanSheet> {
 // ===========================================================================
 
 Future<void> showCookSheet(BuildContext context, Recipe r,
-        {PlanEntry? entry}) =>
+        {PlanEntry? entry, double? servings}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _CookSheet(r, entry),
+      builder: (_) => _CookSheet(r, entry, servings),
     );
 
 class _CookSheet extends StatefulWidget {
-  const _CookSheet(this.recipe, this.entry);
+  const _CookSheet(this.recipe, this.entry, this.servings);
   final Recipe recipe;
   final PlanEntry? entry;
+
+  /// Chosen in cook mode.
+  final double? servings;
 
   @override
   State<_CookSheet> createState() => _CookSheetState();
 }
 
 class _CookSheetState extends State<_CookSheet> {
-  late int _servings = widget.entry?.servings ?? widget.recipe.servings;
+  late double _servings = widget.servings ?? widget.entry?.servings ?? widget.recipe.servings.toDouble();
 
   /// Servings left over (0 = none).
   int _left = 0;
@@ -235,9 +239,8 @@ class _CookSheetState extends State<_CookSheet> {
                   child: Text(
                       tx('Comes out of the pantry', 'رح ينخصم من المؤونة'),
                       style: mutedStyle)),
-              CountStepper(
+              ServingsStepper(
                 value: _servings,
-                suffix: ' 🍽',
                 onChanged: (v) => setState(() => _servings = v),
               ),
             ]),
@@ -323,7 +326,7 @@ class _CookSheetState extends State<_CookSheet> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(children: [
-        Text(emojiFor(l.ing.name), style: const TextStyle(fontSize: 20)),
+        Text(l.ing.emoji, style: const TextStyle(fontSize: 20)),
         const SizedBox(width: 10),
         Expanded(child: Text(l.ing.label, style: bold)),
         trailing,
@@ -359,6 +362,8 @@ Future<void> showMealMenu(BuildContext context, PlanEntry e) =>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _sheetTitle(store.mealName(e)),
+                if (e.status != 'cooked' && r != null)
+                  tile('👩‍🍳', tx('Start cooking', 'يلا نطبخ'), () => openCookMode(context, r, entry: e)),
                 if (e.status != 'cooked')
                   tile('🎉', tx('We made it', 'طبخناها'), () {
                     if (r == null) {

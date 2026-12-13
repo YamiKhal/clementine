@@ -34,6 +34,11 @@ class Settings {
   int askAt = 21 * 60;
   int digestAt = 9 * 60;
 
+  /// Windows: local MCP server for AI assistants (off by default).
+  bool mcpEnabled = false;
+  int mcpPort = 47231;
+  String mcpKey = '';
+
   List<int> scheduledIds = [];
   bool trayHintShown = false;
 
@@ -71,6 +76,9 @@ class Settings {
         .whereType<int>()
         .toList();
     trayHintShown = p.getBool('trayHintShown') ?? false;
+    mcpEnabled = p.getBool('mcpEnabled') ?? false;
+    mcpPort = p.getInt('mcpPort') ?? 47231;
+    mcpKey = p.getString('mcpKey') ?? '';
   }
 
   Future<void> save() async {
@@ -96,6 +104,9 @@ class Settings {
       p.setInt('digestAt', digestAt),
       p.setStringList('scheduledIds', [for (final i in scheduledIds) '$i']),
       p.setBool('trayHintShown', trayHintShown),
+      p.setBool('mcpEnabled', mcpEnabled),
+      p.setInt('mcpPort', mcpPort),
+      p.setString('mcpKey', mcpKey),
     ]);
   }
 }

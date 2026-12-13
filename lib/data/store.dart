@@ -986,10 +986,10 @@ class AppStore extends ChangeNotifier {
       recipe(e.recipeId)?.label ?? (e.title == null ? tx('Meal', 'وجبة') : showName(e.title!));
   String mealIcon(PlanEntry e) => recipe(e.recipeId)?.icon ?? slotEmoji[e.slot] ?? '🍽️';
 
-  PlanEntry addPlan(DateTime day, String slot, {String? recipeId, String? title}) {
+  PlanEntry addPlan(DateTime day, String slot, {String? recipeId, String? title, double? servings}) {
     String? t = title;
     if (t != null) t = splitName(t).$1;
-    final e = PlanEntry(date: dayKey(day), slot: slot, recipeId: recipeId, title: t);
+    final e = PlanEntry(date: dayKey(day), slot: slot, recipeId: recipeId, title: t, servings: servings);
     _put(plan, e);
     return e;
   }
@@ -1012,8 +1012,15 @@ class AppStore extends ChangeNotifier {
 
   // ------------------------------------------------------------- cooking
 
+  /// Pantry item an ingredient comes from: the one linked by hand, else by name.
+  PantryItem? pantryFor(Ingredient ing) {
+    final linked = ing.pantryId == null ? null : pantry.get(ing.pantryId);
+    if (linked != null && !linked.deleted) return linked;
+    return findPantry(ing.name, ing.ar);
+  }
+
   CookLine _line(Ingredient ing, double factor) {
-    final item = findPantry(ing.name, ing.ar);
+    final item = pantryFor(ing);
     final need = ing.qty == null ? null : ing.qty! * factor;
     final inItem = (item == null || need == null) ? null : convert(need, ing.unit, item.unit);
     return CookLine(ing, item, need, inItem);
@@ -1027,7 +1034,7 @@ class AppStore extends ChangeNotifier {
       [for (final l in cookPreview(r, factor)) if (!l.ok) l.ing.label];
 
   /// Subtracts ingredients and marks the meal as cooked.
-  void cook(Recipe r, List<CookLine> lines, {PlanEntry? entry, int? servings}) {
+  void cook(Recipe r, List<CookLine> lines, {PlanEntry? entry, double? servings}) {
     for (final l in lines) {
       final it = l.item, t = l.take;
       if (it != null && t != null && t > 0) {
@@ -1349,7 +1356,7 @@ class AppStore extends ChangeNotifier {
       var s = 0.0;
       final lines = cookPreview(r, 1);
       if (lines.isNotEmpty) s += 4 * lines.where((l) => l.ok).length / lines.length;
-      s += 2.5 * r.ingredients.where((i) => expiring.contains(dict.key(i.name))).length;
+      s += 2.5 * r.ingredients.where((i) => expiring.contains(dict.key(pantryFor(i)?.name ?? i.name))).length;
       if (r.fav) s += 1.5;
       final l = last[r.id];
       if (l != null) {
@@ -1428,9 +1435,12 @@ class AppStore extends ChangeNotifier {
       if (r == null) continue;
       final f = e.factor(r);
       for (final ing in r.ingredients) {
-        final key = dict.key(ing.name);
+        // linked by hand to a pantry item: shop for that item
+        final linked = ing.pantryId == null ? null : pantry.get(ing.pantryId);
+        final (name, ar) = linked != null && !linked.deleted ? (linked.name, linked.ar) : (ing.name, ing.ar);
+        final key = dict.key(name);
         if (key.isEmpty) continue;
-        final n = needs.putIfAbsent(key, () => _Need(ing.name, ing.ar, ing.unit));
+        final n = needs.putIfAbsent(key, () => _Need(name, ar, ing.unit));
         n.recipes.add(r);
         final q = ing.qty;
         if (q == null) continue;

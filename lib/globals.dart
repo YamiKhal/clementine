@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'data/store.dart';
 import 'i18n.dart';
 import 'services/desktop.dart';
+import 'services/mcp_server.dart';
 import 'theme.dart';
 import 'ui/recipe_detail.dart';
 import 'ui/import_recipe.dart';
@@ -14,6 +15,20 @@ import 'ui/update_sheet.dart';
 import 'ui/voice_sheet.dart';
 
 final store = AppStore();
+
+/// Windows: local MCP server for AI assistants (Settings → Windows).
+final mcp = McpServer(store, onChange: (msg, before) => toast('🤖 $msg', undo: before));
+
+/// Starts or stops [mcp] to match the settings.
+Future<void> applyMcpSettings() async {
+  final s = store.settings;
+  if (!Platform.isWindows || !s.mcpEnabled) return mcp.stop();
+  if (s.mcpKey.isEmpty) {
+    s.mcpKey = newMcpKey();
+    await s.save();
+  }
+  await mcp.start(port: s.mcpPort, key: s.mcpKey);
+}
 
 /// Saved language, or the device language when none was chosen.
 String resolveLang(String saved) {

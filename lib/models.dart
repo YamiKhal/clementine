@@ -286,7 +286,7 @@ String? normalizeBarcode(String? code) {
 }
 
 class Ingredient {
-  Ingredient({required this.name, this.ar, this.qty, this.unit = ''});
+  Ingredient({required this.name, this.ar, this.qty, this.unit = '', this.icon, this.pantryId});
 
   String name;
 
@@ -300,11 +300,23 @@ class Ingredient {
   double? qty;
   String unit;
 
+  /// Picked emoji; null = guessed from the name.
+  String? icon;
+
+  /// Pantry item this ingredient is taken from, when linked by hand
+  /// (otherwise it is matched by name).
+  String? pantryId;
+
+  /// Emoji to show: picked one, else guessed from the name.
+  String get emoji => icon ?? emojiFor(name);
+
   factory Ingredient.fromJson(Map<String, dynamic> j) => Ingredient(
         name: j['name'] as String? ?? '',
         ar: j['ar'] as String?,
         qty: _d(j['qty']),
         unit: j['unit'] as String? ?? '',
+        icon: j['icon'] as String?,
+        pantryId: j['pantryId'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -312,7 +324,11 @@ class Ingredient {
         if (ar != null) 'ar': ar,
         if (qty != null) 'qty': qty,
         if (unit.isNotEmpty) 'unit': unit,
+        if (icon != null) 'icon': icon,
+        if (pantryId != null) 'pantryId': pantryId,
       };
+
+  Ingredient copy() => Ingredient.fromJson(toJson());
 }
 
 class Recipe extends Entity {
@@ -428,7 +444,9 @@ class PlanEntry extends Entity {
 
   /// Free text meal ("Leftovers", "Eating out") when there is no recipe.
   String? title;
-  int? servings;
+
+  /// Servings to cook (½ steps allowed); null = the recipe's own.
+  double? servings;
 
   /// planned | cooked | skipped
   String status;
@@ -445,7 +463,7 @@ class PlanEntry extends Entity {
         slot: j['slot'] as String? ?? 'dinner',
         recipeId: j['recipeId'] as String?,
         title: j['title'] as String?,
-        servings: _i(j['servings']),
+        servings: _d(j['servings']),
         status: j['status'] as String? ?? 'planned',
         cookedBy: j['cookedBy'] as String?,
       );
@@ -457,7 +475,8 @@ class PlanEntry extends Entity {
         'slot': slot,
         if (recipeId != null) 'recipeId': recipeId,
         if (title != null) 'title': title,
-        if (servings != null) 'servings': servings,
+        // whole numbers stay ints: older app versions read them as before
+        if (servings != null) 'servings': servings! % 1 == 0 ? servings!.toInt() : servings,
         'status': status,
         if (cookedBy != null) 'cookedBy': cookedBy,
       };

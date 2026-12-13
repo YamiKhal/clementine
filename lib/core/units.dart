@@ -158,6 +158,13 @@ const _fractions = {
   '½': ' 1/2', '¼': ' 1/4', '¾': ' 3/4', '⅓': ' 1/3', '⅔': ' 2/3', '⅛': ' 1/8'
 };
 
+/// Typed amount: "2", "1.5", "1 1/2", "½", "1½", "٢". null when not a number.
+double? parseAmount(String s) {
+  var t = s;
+  _fractions.forEach((g, f) => t = t.replaceAll(g, f));
+  return parseNum(t);
+}
+
 final _numTok = RegExp(r'^\d+(?:[.,]\d+)?$|^\d+/\d+$');
 final _fracTok = RegExp(r'^\d+/\d+$');
 
@@ -342,3 +349,76 @@ double roundUpNice(double v, String unit) => switch (unit) {
         v.ceilToDouble(),
       _ => double.parse(v.toStringAsFixed(2)),
     };
+
+// ---------------------------------------------------------------------------
+// Scaling a recipe (2 servings → 3, ½ …)
+// ---------------------------------------------------------------------------
+
+/// Closest kitchen fraction (quarters or thirds) to [v], when it is close.
+double? _niceFraction(double v, {double tolerance = 0.04}) {
+  double? best;
+  for (final grid in const [4.0, 3.0]) {
+    final snapped = (v * grid).round() / grid;
+    if ((snapped - v).abs() <= tolerance * (v < 1 ? 1 : v) && (best == null || (snapped - v).abs() < (best - v).abs())) {
+      best = snapped;
+    }
+  }
+  return best;
+}
+
+/// [q] [unit] times [factor], in a form a cook can measure:
+/// ½ cup instead of 0.5 cup, 225 g instead of 224.6 g, 6 tsp → 2 tbsp,
+/// ½ kg → 500 g, 1.5 eggs → 1½. null stays null ("to taste").
+(double?, String) scaleAmount(double? q, String unit, double factor) {
+  if (q == null) return (null, unit);
+  var v = q * factor, u = unit;
+  if ((factor - 1).abs() < 1e-9) return (v, u);
+
+  // spoons ⇄ cups, only when the bigger unit gives a tidy number
+  if (u == 'tsp' && v >= 3) {
+    final tb = _niceFraction(v / 3, tolerance: 0.01);
+    if (tb != null) (v, u) = (tb, 'tbsp');
+  }
+  if (u == 'tbsp' && v >= 4) {
+    final c = _niceFraction(v / 16, tolerance: 0.01);
+    if (c != null) (v, u) = (c, 'cup');
+  }
+  if (u == 'cup' && v < 0.25 - 1e-9) (v, u) = (v * 16, 'tbsp');
+  if (u == 'tbsp' && v < 1 - 1e-9) (v, u) = (v * 3, 'tsp');
+
+  // big metric unit below 1 → small one (0.25 kg → 250 g)
+  if ((u == 'kg' || u == 'l') && v < 1) (v, u) = (v * 1000, u == 'kg' ? 'g' : 'ml');
+
+  switch (u) {
+    case 'g' || 'ml':
+      v = v < 10 ? (v * 2).round() / 2 : (v < 100 ? v.roundToDouble() : (v / 5).round() * 5.0);
+    case 'kg' || 'l' || 'lb' || 'oz':
+      v = (v * 100).round() / 100;
+    case 'pinch':
+      v = v < 1 ? 1 : v.roundToDouble();
+    default: // cups, spoons, pieces, packs…: kitchen fractions
+      if (v >= 10) {
+        v = v.roundToDouble();
+      } else {
+        v = _niceFraction(v, tolerance: 0.2) ?? (v * 100).round() / 100;
+        if (v == 0) v = 0.25; // never "0" of something
+      }
+  }
+  return (v, u);
+}
+
+/// 0.5 -> "½", 1.5 -> "1½", 2 -> "2" (servings).
+String fmtServings(double v) => fmtFraction(v);
+
+/// One tap on a servings stepper: ½ steps up to 2, then whole servings.
+double servingsStep(double v, {required bool up}) {
+  if (up) return v < 2 ? v + 0.5 : (v + 1).floorToDouble();
+  if (v <= 0.5) return 0.5;
+  return v <= 2 ? v - 0.5 : (v - 1).ceilToDouble();
+}
+
+/// [pretty] of a scaled amount.
+String prettyScaled(double? q, String unit, double factor) {
+  final (v, u) = scaleAmount(q, unit, factor);
+  return pretty(v, u);
+}

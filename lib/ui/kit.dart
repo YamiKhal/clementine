@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../core/units.dart';
 import '../globals.dart';
 import '../i18n.dart';
 import '../models.dart';
@@ -243,6 +244,36 @@ class CountStepper extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// − 🍽 2 servings + with ½ steps (½, 1, 1½, 2, 3, 4…).
+class ServingsStepper extends StatelessWidget {
+  const ServingsStepper({super.key, required this.value, required this.onChanged, this.big = false});
+  final double value;
+  final ValueChanged<double> onChanged;
+  final bool big;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = fmtServings(value);
+    final text = value == 1 ? tx('1 serving', 'حصة وحدة') : tx('$label servings', '$label حصص');
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          tooltip: tx('Fewer', 'أقل'),
+          onPressed: value > 0.5 ? () => onChanged(servingsStep(value, up: false)) : null,
+          icon: const Icon(Icons.remove_rounded),
+        ),
+        Text('🍽 $text', style: bold.copyWith(fontSize: big ? 16 : null)),
+        IconButton(
+          tooltip: tx('More', 'أكتر'),
+          onPressed: value < 99 ? () => onChanged(servingsStep(value, up: true)) : null,
+          icon: const Icon(Icons.add_rounded),
+        ),
+      ]),
+    );
+  }
 }
 
 /// Photo stored in the GitHub repo, cached on device.

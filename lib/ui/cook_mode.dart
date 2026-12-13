@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -12,8 +13,10 @@ import '../theme.dart';
 import 'kit.dart';
 import 'sheets.dart';
 
-Future<void> openCookMode(BuildContext context, Recipe r) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => CookMode(recipe: r)));
+/// Opens the step-by-step view. With a planned [entry], it starts at that
+/// meal's servings and marks that meal cooked at the end.
+Future<void> openCookMode(BuildContext context, Recipe r, {PlanEntry? entry}) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => CookMode(recipe: r, entry: entry)));
 
 /// Minutes mentioned in a step: "bake 20 min", "10-15 minutes", "1 hour",
 /// "٢٠ دقيقة", "نص ساعة".
@@ -47,8 +50,9 @@ class _Running {
 /// Big, one-step-at-a-time cooking view. Screen stays on; any time in a
 /// step becomes a one-tap timer (with a notification when it's done).
 class CookMode extends StatefulWidget {
-  const CookMode({super.key, required this.recipe});
+  const CookMode({super.key, required this.recipe, this.entry});
   final Recipe recipe;
+  final PlanEntry? entry;
 
   @override
   State<CookMode> createState() => _CookModeState();
@@ -60,6 +64,10 @@ class _CookModeState extends State<CookMode> {
   final _timers = <_Running>[];
   Timer? _tick;
   static int _nextId = 5000;
+
+  /// How many servings we're cooking; every amount scales with it.
+  late double _servings = widget.entry?.servings ?? widget.recipe.servings.toDouble();
+  double get _factor => _servings / max(1, widget.recipe.servings);
 
   @override
   void initState() {
@@ -121,6 +129,7 @@ class _CookModeState extends State<CookMode> {
         title: Text(r.label, style: const TextStyle(fontWeight: FontWeight.w900)),
       ),
       body: Column(children: [
+        _servingsBar(r),
         // progress dots
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
@@ -186,7 +195,7 @@ class _CookModeState extends State<CookMode> {
                   : FilledButton.icon(
                       onPressed: () async {
                         Navigator.pop(context);
-                        await showCookSheet(context, r);
+                        await showCookSheet(context, r, entry: widget.entry, servings: _servings);
                       },
                       icon: const Icon(Icons.celebration_rounded),
                       label: Text(tx('We made it!', 'طبخناها!')),
@@ -199,7 +208,7 @@ class _CookModeState extends State<CookMode> {
   }
 
   Widget _ingredients(Recipe r) {
-    final lines = store.cookPreview(r, 1);
+    final lines = store.cookPreview(r, _factor);
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -213,10 +222,46 @@ class _CookModeState extends State<CookMode> {
                   color: l.ok ? C.sage : C.blush),
               const SizedBox(width: 12),
               Expanded(child: Text(l.ing.label, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-              Text(pretty(l.ing.qty, l.ing.unit), style: const TextStyle(fontSize: 17, color: C.muted)),
+              Text(l.ing.qty == null ? tx('to taste', 'حسب الرغبة') : prettyScaled(l.ing.qty, l.ing.unit, _factor),
+                  style: TextStyle(
+                      fontSize: 17,
+                      color: _factor == 1 ? C.muted : C.brown,
+                      fontWeight: _factor == 1 ? FontWeight.w600 : FontWeight.w800)),
             ]),
           ),
       ],
+    );
+  }
+
+  /// 🍽 servings to cook, at the top of every page.
+  Widget _servingsBar(Recipe r) {
+    final f = _factor;
+    final note = f == 1
+        ? tx('As written', 'متل الوصفة')
+        : tx('${fmtFraction(f)}× the recipe (made for ${r.servings})', '${fmtFraction(f)}× الوصفة (معمولة لـ ${r.servings})');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      child: Soft(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
+        radius: 20,
+        color: C.latte,
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(tx('Cooking for', 'عم نطبخ لـ'), style: bold),
+              Text(note, style: const TextStyle(color: C.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          if (f != 1)
+            IconButton(
+              tooltip: tx('Back to the recipe', 'رجّع متل الوصفة'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => _servings = r.servings.toDouble()),
+              icon: const Icon(Icons.restart_alt_rounded, color: C.brown, size: 20),
+            ),
+          ServingsStepper(value: _servings, onChanged: (v) => setState(() => _servings = v)),
+        ]),
+      ),
     );
   }
 

@@ -78,6 +78,7 @@ class Desktop with WindowListener, TrayListener {
     _tick?.cancel();
     _sync?.cancel();
     _update?.cancel();
+    await mcp.stop();
     await trayManager.destroy();
     await windowManager.setPreventClose(false);
     await windowManager.destroy();
