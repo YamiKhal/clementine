@@ -102,6 +102,24 @@ void main() {
     final ar = await buildRecipesPdf([recipes.first]);
     expect(String.fromCharCodes(ar.take(4)), '%PDF');
     if (out != null) await File(out.replaceFirst('.pdf', '-ar.pdf')).writeAsBytes(ar);
+ 
+  });
+
+  test('PDF handles Arabic data in both languages (fractions first used to crash)', () async {
+    final r = Recipe(name: 'Rice with vermicelli', nameAr: 'الرز بالشعيرية', tags: ['رز', 'أطباق جانبية'], ingredients: [
+      Ingredient(name: 'Vermicelli', ar: 'شعيرية', qty: 0.25, unit: 'cup'),
+      Ingredient(name: 'Rice', ar: 'رز', qty: 1.5, unit: 'cup'),
+      Ingredient(name: 'Salt', ar: 'ملح', qty: 1 / 3, unit: 'tsp'),
+    ], steps: [
+      'نقلّب الشعيرية حتى يصبح لونها ذهبياً، ثم نضيف الرز (المصفّى).',
+      'نترك الرز نحو 12 إلى 15 دقيقة.',
+    ], notes: 'المصدر: Dana Can Cook، https://example.com');
+    for (final lang in ['ar', 'en']) {
+      appLang.value = lang;
+      final bytes = await buildRecipesPdf([r]);
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF', reason: lang);
+    }
+    appLang.value = 'en';
   });
 
   testWidgets('editor: rows have a pen; the sheet edits amount and deletes', (tester) async {
