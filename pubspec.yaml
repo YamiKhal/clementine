@@ -1,7 +1,7 @@
 name: clementine
 description: Cute family pantry, recipes and meal planner. Data lives in a private GitHub repo.
 publish_to: 'none'
-version: 1.8.0+12
+version: 1.8.1+13
 
 environment:
   sdk: ^3.6.0
